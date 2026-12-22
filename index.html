@@ -48,6 +48,23 @@ table{border-collapse:collapse;width:100%;background:#fff} td,th{border-bottom:1
 a{color:var(--ouro-escuro);font-weight:700}
 small{color:var(--cinza)}
 #impressao{display:none}
+.fu{overflow-x:auto}
+.fu table{font-size:12px}
+@media screen and (min-width:701px){.fu{width:calc(100vw - 48px);margin-left:calc(50% - 50vw + 16px)} .fu td,.fu th{padding:6px 5px}}
+.fu th{background:#e9e6dd;white-space:nowrap}
+.fu td{vertical-align:top}
+.fu td input,.fu td select{font-size:12px;padding:4px 6px;width:100%;min-width:104px}
+.fu td[data-r=Produto]{min-width:140px;white-space:pre-wrap}
+#chips button{font-size:12px;padding:5px 12px;background:#fff;color:var(--marinho);border:1px solid var(--linha)}
+#chips button[aria-pressed=true]{background:var(--marinho);color:#fff}
+@media screen and (max-width:700px){
+  .fu thead{display:none} .fu table,.fu tbody,.fu tr,.fu td{display:block;width:auto}
+  .fu tr{border:1px solid var(--linha);border-radius:12px;margin:8px 0;padding:6px 10px;background:#fff}
+  .fu td{display:grid;grid-template-columns:110px 1fr;gap:6px;border:0;padding:3px 0;min-width:0}
+  .fu td::before{content:attr(data-r);font-weight:700;color:var(--cinza)}
+  .fu td[data-r=Status]>select{grid-column:2}
+  .fu td[data-r=Produto]{min-width:0}
+}
 .mapa{overflow-x:auto;margin:10px 0}
 .mapa table{font-size:12px;width:max-content;min-width:100%}
 .mapa th,.mapa td{border:1px solid #b9b2a0;padding:4px 7px;text-align:center}
@@ -71,23 +88,34 @@ small{color:var(--cinza)}
 </div></header>
 <main>
 <div class="cards" id="painel"></div>
+<nav class="row"><a href="#secFollow">Follow-up</a> · <a href="#secPedidos">Pedidos</a> · <a href="#cotacoes">Cotações</a> · <a href="#notas">Notas</a></nav>
 
 <details id="novo">
   <summary><b>+ Novo pedido</b></summary>
   <form class="grid" id="fPedido">
-    <label>Nº do pedido (Aleph)<input name="num" required></label>
+    <label>Nº do pedido<input name="num" required></label>
+    <label>Data<input name="data" type="date"></label>
+    <label>Solicitante<input name="solicitante"></label>
+    <label>Centro de custo<input name="centro" list="centros"></label><datalist id="centros"></datalist>
+    <label>Aplicação<input name="aplicacao"></label>
     <label>Fornecedor<input name="forn" required></label>
     <label>CNPJ (opcional)<input name="cnpj" inputmode="numeric"></label>
     <label>WhatsApp do fornecedor<input name="fone" inputmode="tel" placeholder="67 9..."></label>
     <label>Valor total (R$)<input name="valor" type="number" step="0.01" min="0" required></label>
     <label>Entrega prometida<input name="prazo" type="date" required></label>
-    <label style="grid-column:1/-1">Itens<textarea name="itens" rows="3"></textarea></label>
+    <label style="grid-column:1/-1">Produto ou serviço<textarea name="itens" rows="3" required></textarea></label>
+    <label style="grid-column:1/-1">Observação<input name="obs"></label>
     <button>Enviar para aprovação</button>
   </form>
 </details>
 
-<h2>Pedidos</h2>
-<input id="busca" type="search" placeholder="Buscar por nº ou fornecedor" aria-label="Buscar pedido">
+<h2 id="secFollow">Follow-up</h2>
+<input id="busca" type="search" placeholder="Buscar por pedido, fornecedor, produto ou solicitante" aria-label="Buscar pedido">
+<div class="row" id="chips"></div>
+<div id="follow"></div>
+<details><summary><b>Indicadores de compras</b></summary><div id="indicadores"></div></details>
+
+<h2 id="secPedidos">Pedidos</h2>
 <div id="pedidos"></div>
 
 <h2>Cotações</h2>
@@ -274,12 +302,13 @@ function leadTime(pedidos) {
 let db = {pedidos:[], notas:[], cotacoes:[]}, filtro = '';
 
 const notasDe = p => db.notas.filter(n => n.pid === p.id);
-const aberto = p => p.status === 'aprovado' && !p.recebido;
+const compra = p => p.status === 'aprovado' && p.fase !== 'Cancelado';
+const aberto = p => compra(p) && !p.recebido;
 const FILTROS = {
   aprovacao: ['Esperando aprovação', p => p.status === 'aprovacao'],
   follow:    ['Follow-up para hoje', p => aberto(p) && p.prox && p.prox <= hoje()],
   atrasado:  ['Entregas atrasadas',  p => aberto(p) && p.prazo < hoje()],
-  semNota:   ['Pedidos sem nota',    p => p.status === 'aprovado' && !notasDe(p).length]
+  semNota:   ['Pedidos sem nota',    p => compra(p) && !notasDe(p).length]
 };
 
 function salvar() {
@@ -288,11 +317,64 @@ function salvar() {
   desenhar();
 }
 
+// Mesma regra da planilha de follow-up: fase escrita manda; sem ela, a data de entrega decide.
+function situacao(p, dia = hoje()) {
+  if (p.status === 'recusado' || p.fase === 'Cancelado') return 'Cancelado';
+  if (p.status === 'aprovacao') return 'Aprovação';
+  if (p.recebido) return 'Entregue';
+  if (p.fase) return p.fase;
+  return p.prazo === dia ? 'Entrega hoje' : p.prazo < dia ? 'Atrasado' : 'Transporte';
+}
+function resumo(pedidos, chave) {
+  const m = {};
+  for (const p of pedidos.filter(compra)) {
+    const k = chave(p) || 'Sem informação';
+    const g = m[k] ??= {nome:k, qtd:0, valor:0, entregues:0, atrasados:0};
+    g.qtd++; g.valor += Number(p.valor);
+    if (p.recebido) g.entregues++;
+    if (situacao(p) === 'Atrasado') g.atrasados++;
+  }
+  return Object.values(m);
+}
+let filtroSit = '';
+function desenharFollow() {
+  const q = $('#busca').value.trim().toLowerCase();
+  const conta = {};
+  for (const p of db.pedidos) conta[situacao(p)] = (conta[situacao(p)] || 0) + 1;
+  $('#chips').innerHTML = [['', 'Todos', db.pedidos.length], ...Object.entries(conta).map(([k, n]) => [k, k, n])].map(([k, nome, n]) =>
+    `<button data-sit="${esc(k)}" aria-pressed="${filtroSit === k}">${esc(nome)} (${n})</button>`).join('');
+
+  const linhas = db.pedidos
+    .filter(p => (!filtroSit || situacao(p) === filtroSit) && `${p.num} ${p.forn} ${p.itens} ${p.solicitante || ''}`.toLowerCase().includes(q))
+    .sort((a, b) => a.prazo.localeCompare(b.prazo));
+  const cel = (rotulo, v) => `<td data-r="${rotulo}">${v}</td>`;
+  $('#follow').innerHTML = linhas.length ? `<div class="fu"><table><thead><tr>${['Data','Solicitante','Centro de custo','Produto ou serviço','Aplicação','Valor','Pedido','Fornecedor','Dt entrega','Status','Obs'].map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>${linhas.map(p => {
+    const sit = situacao(p);
+    const fases = ['Produção','Conserto','Transporte','Entregue','Cancelado'];
+    const status = p.status !== 'aprovado' ? `<span class="tag">${sit}</span>` : `<span class="tag ${sit === 'Atrasado' ? 'ruim' : ''}">${sit}</span>
+      <select data-c="fase" aria-label="Mudar fase"><option value="">Automático pela data</option>${fases.map(f => `<option ${(p.recebido ? 'Entregue' : p.fase) === f ? 'selected' : ''}>${f}</option>`).join('')}</select>`;
+    return `<tr data-id="${esc(p.id)}">${cel('Data', br(p.data || p.aprovado))}${cel('Solicitante', esc(p.solicitante))}${cel('Centro de custo', esc(p.centro))}
+      ${cel('Produto', esc(p.itens))}${cel('Aplicação', esc(p.aplicacao))}${cel('Valor', rs(p.valor))}${cel('Pedido', esc(p.num))}${cel('Fornecedor', esc(p.forn))}
+      ${cel('Dt entrega', `<input type="date" data-c="prazo" value="${esc(p.prazo)}" aria-label="Data de entrega">`)}${cel('Status', status)}
+      ${cel('Obs', `<input data-c="obs" value="${esc(p.obs)}" aria-label="Observação">`)}</tr>`;
+  }).join('')}</tbody></table></div>` : '<p>Nenhum pedido aqui. Lance o primeiro em "+ Novo pedido".</p>';
+
+  const tabela = (titulo, grupos) => `<h3>${titulo}</h3><table><tr><th></th><th>Pedidos</th><th>Valor</th><th>Entregues</th><th>Atrasados</th></tr>${grupos.map(g =>
+    `<tr><td>${esc(g.nome)}</td><td>${g.qtd}</td><td>${rs(g.valor)}</td><td>${g.entregues}</td><td>${g.atrasados}</td></tr>`).join('')}</table>`;
+  const porValor = (a, b) => b.valor - a.valor;
+  const total = db.pedidos.filter(compra).reduce((t, p) => t + Number(p.valor), 0);
+  $('#indicadores').innerHTML = `<p>Total em compras aprovadas: <b>${rs(total)}</b></p>`
+    + tabela('Por mês', resumo(db.pedidos, p => (p.data || p.aprovado || '').slice(0, 7).split('-').reverse().join('/')).sort((a, b) => a.nome.slice(-4).localeCompare(b.nome.slice(-4)) || a.nome.localeCompare(b.nome)))
+    + tabela('Maiores fornecedores', resumo(db.pedidos, p => p.forn.trim()).sort(porValor).slice(0, 8))
+    + tabela('Por centro de custo', resumo(db.pedidos, p => (p.centro || '').trim()).sort(porValor).slice(0, 8));
+  $('#centros').innerHTML = [...new Set(db.pedidos.map(p => p.centro).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
+}
+
 function cartaoPedido(p, abertos) {
   const nfs = notasDe(p), dif = nfs.reduce((s, n) => s + n.valor, 0) - p.valor;
   const atraso = aberto(p) && p.prazo < hoje() ? dias(p.prazo, hoje()) : 0;
   const tags = [
-    p.status === 'aprovacao' ? 'esperando aprovação' : p.status === 'recusado' ? 'recusado' : p.recebido ? 'recebido' : 'aguardando entrega',
+    situacao(p).toLowerCase(),
     p.status === 'aprovado' ? (nfs.length ? `NF ${nfs.map(n => n.num).join(', ')}` : 'sem nota') : ''
   ].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`);
   if (atraso) tags.push(`<span class="tag ruim">${atraso} dia(s) atrasado</span>`);
@@ -352,6 +434,8 @@ function desenhar() {
   const abertasCot = new Set([...document.querySelectorAll('#cotacoes details[open]')].map(d => d.dataset.id));
   $('#cotacoes').innerHTML = (db.cotacoes ??= []).map(c => cartaoCotacao(c, abertasCot)).join('') || '<p>Nenhuma cotação ainda.</p>';
 
+  desenharFollow();
+
   const lt = leadTime(db.pedidos);
   $('#lead').innerHTML = lt.length
     ? `<table><tr><th>Fornecedor</th><th>Entregas</th><th>Lead time médio</th><th>No prazo</th></tr>${lt.map(f =>
@@ -360,11 +444,24 @@ function desenhar() {
 }
 
 function eventos() {
+  $('#chips').onclick = e => {
+    const b = e.target.closest('[data-sit]');
+    if (b) { filtroSit = b.dataset.sit; desenhar(); }
+  };
+  $('#follow').onchange = e => {
+    const p = db.pedidos.find(x => x.id === e.target.closest('tr').dataset.id), campo = e.target.dataset.c, v = e.target.value;
+    if (campo === 'fase') {
+      p.fase = v === 'Entregue' ? '' : v;
+      p.recebido = v === 'Entregue' ? p.recebido || hoje() : '';
+    } else if (campo === 'prazo' && !v) return desenhar();
+    else p[campo] = v;
+    salvar();
+  };
   $('#fPedido').onsubmit = e => {
     e.preventDefault();
     const p = Object.fromEntries(new FormData(e.target));
     if (db.pedidos.some(x => numPed(x.num) === numPed(p.num)) && !confirm('Já existe pedido com esse número. Lançar mesmo assim?')) return;
-    db.pedidos.push({...p, valor:Number(p.valor), id:crypto.randomUUID(), status:'aprovacao', aprovado:'', recebido:'', prox:'', log:[]});
+    db.pedidos.push({...p, data:p.data || hoje(), valor:Number(p.valor), id:crypto.randomUUID(), status:'aprovacao', aprovado:'', recebido:'', prox:'', log:[]});
     e.target.reset(); $('#novo').open = false; salvar();
   };
   $('#papel').onchange = desenhar;
@@ -506,6 +603,10 @@ function teste() {
   ok(lerItens('2; m; Cabo')[0].unid === 'm', 'unidade');
   const hist = [{id:'x', itens:'10; Cabo', fechado:'ACME', fechadoEm:'2026-12-01', propostas:[{forn:'ACME', precos:[7]}]}];
   ok(ultimaCompra('cabo', hist, 'y').preco === 7 && ultimaCompra('cabo', hist, 'x') === null, 'última compra');
+  const q = {status:'aprovado', recebido:'', fase:'', prazo:'2026-12-10', valor:10, forn:'ACME'};
+  ok(situacao(q, '2026-12-11') === 'Atrasado' && situacao(q, '2026-12-10') === 'Entrega hoje' && situacao(q, '2026-12-09') === 'Transporte', 'status pela data');
+  ok(situacao({...q, fase:'Produção'}, '2026-12-11') === 'Produção' && situacao({...q, recebido:'2026-12-09'}) === 'Entregue', 'fase e entrega');
+  ok(resumo([q, {...q, fase:'Cancelado'}], x => x.forn)[0].valor === 10, 'cancelado fora do total');
   ok(esc('<img>') === '&#60;img&#62;', 'escape');
 }
 
