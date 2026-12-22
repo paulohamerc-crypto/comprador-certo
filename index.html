@@ -769,7 +769,8 @@ function portal(dados) {
       <div class="grid"><label>Orçamento nº<input name="orcNum"></label><label>Condição de pagamento<input name="pagamento" required></label>
         <label>Frete<select name="frete"><option>CIF</option><option>FOB</option></select></label>
         <label>Entrega em (dias)<input name="entrega" type="number" min="0" required></label></div>
-      <button>Gerar minha resposta</button></form><div id="pronto"></div>`;
+      <label>Anexar o PDF do orçamento (opcional)<input name="pdf" type="file" accept=".pdf,image/*"></label>
+      <button>Enviar proposta</button></form><div id="pronto" role="status"></div>`;
     $('#alterar').onclick = () => cadastrar(eu);
     $('#outro').onclick = pedirCnpj;
     $('#fPortal').onsubmit = e => {
@@ -778,10 +779,19 @@ function portal(dados) {
       if (!precos.some(x => x > 0)) return alert('Informe o preço de pelo menos um item.');
       const resposta = {id:d.id, ...Object.fromEntries(CADASTRO.map(k => [k, eu[k]])), orcNum:v.orcNum, pagamento:v.pagamento, frete:v.frete, entrega:v.entrega, precos};
       const texto = `Segue a cotação ${d.n} de ${eu.forn}:\n${SITE}#resposta=${cod(resposta)}`;
-      $('#pronto').innerHTML = `<div class="box"><p><b>Pronto.</b> Agora envie a resposta ao comprador:</p><div class="row">
-        <a href="https://wa.me/?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a><button type="button" id="copiaResp">Copiar resposta</button></div></div>`;
-      $('#copiaResp').onclick = () => copiar(texto);
-      $('#pronto').scrollIntoView();
+      const zap = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+      const pdf = e.target.pdf.files[0];
+      const obrigado = aviso => {
+        e.target.hidden = true;
+        $('#pronto').innerHTML = `<div class="box"><h3>Obrigado por enviar sua proposta!</h3><p>${aviso}</p>
+          <p><a href="${zap}" target="_blank" rel="noopener">A mensagem não chegou ao comprador? Toque para enviar de novo.</a></p></div>`;
+        $('#pronto').scrollIntoView();
+      };
+      // Com PDF, o compartilhamento do celular leva o arquivo junto. Sem essa opção, abre o WhatsApp só com a mensagem.
+      if (pdf && navigator.canShare?.({files:[pdf]}))
+        return navigator.share({files:[pdf], text:texto}).then(() => obrigado('O comprador vai receber pelo WhatsApp.'), () => {});
+      window.open(zap, '_blank', 'noopener');
+      obrigado(pdf ? 'Anexe o PDF na conversa do WhatsApp.' : 'Toque em enviar na conversa do WhatsApp.');
     };
   }
   pedirCnpj();
