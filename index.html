@@ -573,7 +573,7 @@ function cartaoPedido(p, abertos) {
 
   return `<details data-id="${esc(p.id)}" data-cor="${{recusado:'Atrasado', aprovado:'Aprovado'}[p.status] || sit}" ${abertos.has(p.id) ? 'open' : ''}>
     <summary><b>${esc(p.num)}</b> · ${esc(p.forn)} · ${rs(p.valor)} ${tags.join(' ')}</summary>
-    <p>Entrega prometida: ${br(p.prazo)}${p.aprovado ? ` · Aprovado: ${br(p.aprovado)}` : ''}${p.recebido ? ` · Chegou: ${br(p.recebido)} (${dias(p.aprovado, p.recebido)} dias)` : ''}</p>
+    <p>Entrega prometida: ${br(p.prazo)}${p.aprovado ? ` · Aprovado: ${br(p.aprovado)}` : ''}${p.recebido ? ` · Chegou: ${br(p.recebido)} ${p.aprovado ? `(${dias(p.aprovado, p.recebido)} dias)` : ''}` : ''}</p>
     <p style="white-space:pre-wrap">${esc(p.itens)}</p>
     ${p.motivo ? `<p><b>Por que este fornecedor:</b> ${esc(p.motivo)}</p>` : ''}
     ${nfs.map(n => `<p>NF ${esc(n.num)} · ${rs(n.valor)}<br><small>${n.itens.map(esc).join('<br>')}</small></p>`).join('')}
