@@ -71,6 +71,7 @@ table{border-collapse:collapse;width:100%;background:#fff} td,th{border-bottom:1
 a{color:var(--ouro-escuro);font-weight:700}
 small{color:var(--cinza)}
 #impressao{display:none}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:8px}
 #abas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 #abas button{background:#fff;color:var(--marinho);border:1px solid var(--linha);font-size:13px}
 #abas button[aria-current=step]{background:var(--marinho);color:#fff}
@@ -195,7 +196,12 @@ small{color:var(--cinza)}
     <button>Enviar para aprovação</button>
   </form>
 </details>
-<p class="row"><span class="tag" data-cor="Orçamento">orçamento</span><span class="tag" data-cor="Aprovação">não aprovado</span><span class="tag" data-cor="Transporte">no prazo, a caminho</span><span class="tag" data-cor="Vence em breve">vence em até 3 dias</span><span class="tag" data-cor="Entrega hoje">entrega hoje</span><span class="tag" data-cor="Atrasado">atrasado</span><span class="tag" data-cor="Entregue">entregue</span><span class="tag" data-cor="Produção">produção / conserto</span><span class="tag" data-cor="Cancelado">cancelado</span></p>
+<input id="buscaPed" type="search" placeholder="Buscar por número, fornecedor ou produto" aria-label="Buscar na lista de pedidos">
+<div class="grid2">
+  <label>Aprovação<select id="fApr"><option value="">Todos</option><option value="aprovacao">Não aprovados (esperando o gestor)</option><option value="aprovado">Aprovados</option><option value="recusado">Recusados</option></select></label>
+  <label>Entrega<select id="fEnt"><option value="">Todas</option><option>Orçamento</option><option>Atrasado</option><option>Entrega hoje</option><option>Vence em breve</option><option>Transporte</option><option>Produção</option><option>Conserto</option><option>Entregue</option><option>Cancelado</option></select></label>
+</div>
+<p id="qtdPed" aria-live="polite"></p>
 <div id="filtroAtivo"></div>
 <div id="pedidos"></div>
 </section>
@@ -476,6 +482,7 @@ function cartaoPedido(p, abertos) {
   const tags = [];
   if (p.status === 'aprovacao') tags.push(tag('Aprovação', 'não aprovado · esperando gestor'));
   else if (p.status === 'recusado') tags.push(tag('Atrasado', 'recusado pelo gestor'));
+  else if (sit === 'Orçamento') tags.push(tag(sit, 'orçamento'));
   else tags.push(tag('Aprovado', '✓ aprovado'), tag(sit, sit === 'Transporte' ? 'no prazo, a caminho' : sit.toLowerCase()),
     nfs.length ? tag('Aprovado', `NF ${nfs.map(n => n.num).join(', ')}`) : tag('', 'sem nota'));
   if (atraso) tags.push(`<span class="tag ruim">${atraso} dia(s) atrasado</span>`);
@@ -522,10 +529,12 @@ function desenhar() {
     `<button data-f="${k}" aria-pressed="${filtro === k}"><b>${db.pedidos.filter(f).length}</b>${nome}</button>`).join('')
     + `<button data-f="notas"><b>${soltas}</b>Notas sem pedido</button>`;
 
-  const q = $('#busca').value.trim().toLowerCase();
+  const q = $('#buscaPed').value.trim().toLowerCase(), apr = $('#fApr').value, ent = $('#fEnt').value;
   const lista = db.pedidos
-    .filter(p => (!filtro || FILTROS[filtro][1](p)) && `${p.num} ${p.forn}`.toLowerCase().includes(q))
+    .filter(p => (!filtro || FILTROS[filtro][1](p)) && (!apr || p.status === apr) && (!ent || (p.status === 'aprovado' && situacao(p) === ent))
+      && `${p.num} ${p.forn} ${p.itens}`.toLowerCase().includes(q))
     .sort(porSituacao);
+  $('#qtdPed').textContent = `${lista.length} de ${db.pedidos.length} pedido(s)`;
   $('#pedidos').innerHTML = lista.map(p => cartaoPedido(p, abertos)).join('') || '<p>Nenhum pedido aqui.</p>';
 
   const aprovados = db.pedidos.filter(p => p.status === 'aprovado');
@@ -619,6 +628,9 @@ function eventos() {
   };
   $('#papel').onchange = desenhar;
   $('#busca').oninput = desenhar;
+  $('#buscaPed').oninput = desenhar;
+  $('#fApr').onchange = desenhar;
+  $('#fEnt').onchange = desenhar;
   $('#painel').onclick = e => {
     const f = e.target.closest('button')?.dataset.f;
     if (!f) return;
