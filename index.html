@@ -48,9 +48,18 @@ table{border-collapse:collapse;width:100%;background:#fff} td,th{border-bottom:1
 a{color:var(--ouro-escuro);font-weight:700}
 small{color:var(--cinza)}
 #impressao{display:none}
+.mapa{overflow-x:auto;margin:10px 0}
+.mapa table{font-size:12px;width:max-content;min-width:100%}
+.mapa th,.mapa td{border:1px solid #b9b2a0;padding:4px 7px;text-align:center}
+.mapa th{background:#e9e6dd} .mapa .titulo{font-size:15px}
+.mapa .menor{background:#e3f3e1;font-weight:700}
+.mapa button{font-size:11px;padding:3px 9px}
+.mapa .assina th{height:54px;vertical-align:bottom}
+#impressao .mapa{overflow:visible}
+#impressao .mapa table{width:100%;font-size:9px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 /* margin:0 tira o cabeçalho/rodapé do navegador, que mostraria o caminho do arquivo ao fornecedor */
 @page{margin:0}
-@media print{body{background:#fff}body>*{display:none!important}body>#impressao{display:block!important;color:#000;padding:15mm}}
+@media print{body{background:#fff;min-width:0}body>*{display:none!important}body>#impressao{display:block!important;color:#000;padding:15mm}}
 </style>
 </head>
 <body>
@@ -86,9 +95,17 @@ small{color:var(--cinza)}
   <summary><b>+ Nova cotação</b></summary>
   <form class="grid" id="fCot">
     <label>Título<input name="titulo" required placeholder="Material elétrico - semana 51"></label>
+    <label>Empresa<input name="empresa"></label>
+    <label>Solicitante<input name="solicitante"></label>
+    <label>Área<input name="area"></label>
+    <label>Data<input name="data" type="date"></label>
+    <label>Requisição<input name="requisicao"></label>
+    <label>Aplicação<input name="aplicacao"></label>
+    <label>Comprador<input name="comprador"></label>
+    <label>Aprovador<input name="aprovador"></label>
     <label>Tipo<select name="tipo"><option>Direto</option><option>Indireto</option></select></label>
     <label>Responder até<input name="ate" type="date" required></label>
-    <label style="grid-column:1/-1">Itens, um por linha: quantidade; descrição<textarea name="itens" rows="4" required placeholder="10; Cabo flexível 120 mm²"></textarea></label>
+    <label style="grid-column:1/-1">Itens, um por linha: quantidade; unidade; descrição<textarea name="itens" rows="4" required placeholder="10; m; Cabo flexível 120 mm²"></textarea></label>
     <button>Criar cotação</button>
   </form>
 </details>
@@ -149,52 +166,95 @@ function acharPedido(n, pedidos) {
   return porValor.length === 1 ? porValor[0].id : '';
 }
 
-// "10; Cabo" -> quantidade 10. Sem ';' vale 1.
+// "10; un; Cabo" ou "10; Cabo" (unidade vira "Unid"). Sem ';' vale quantidade 1.
 function lerItens(texto) {
-  return texto.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
-    const m = l.match(/^(\d+(?:[.,]\d+)?)\s*;\s*(.+)$/);
-    return m ? {qtd:Number(m[1].replace(',', '.')), desc:m[2]} : {qtd:1, desc:l};
+  return String(texto || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const m = l.match(/^(\d+(?:[.,]\d+)?)\s*;\s*(?:([^;]{1,8});\s*)?(.+)$/);
+    return m ? {qtd:Number(m[1].replace(',', '.')), unid:(m[2] || 'Unid').trim(), desc:m[3]} : {qtd:1, unid:'Unid', desc:l};
   });
 }
-// Total só dos itens cotados; completa = todos com preço.
+// Vale o preço negociado; sem ele, o orçado.
+const precoFinal = (pr, i) => pr.neg?.[i] || pr.precos[i] || 0;
 function totalProposta(itens, pr) {
-  return {
-    total: itens.reduce((s, it, i) => s + it.qtd * (pr.precos[i] || 0), 0),
-    completa: itens.every((_, i) => pr.precos[i] > 0)
-  };
+  const soma = f => itens.reduce((s, it, i) => s + it.qtd * f(i), 0);
+  const orc = soma(i => pr.precos[i] || 0), total = soma(i => precoFinal(pr, i));
+  return {orc, total, desconto: orc ? total / orc - 1 : 0, completa: itens.every((_, i) => precoFinal(pr, i) > 0)};
+}
+// Último preço pago pelo mesmo item: a cotação fechada mais recente.
+function ultimaCompra(desc, cotacoes, ignorar) {
+  const chave = d => d.trim().toLowerCase();
+  for (const c of cotacoes.filter(c => c.id !== ignorar && c.fechado).sort((a, b) => b.fechadoEm.localeCompare(a.fechadoEm))) {
+    const i = lerItens(c.itens).findIndex(it => chave(it.desc) === chave(desc));
+    const pr = c.propostas.find(x => x.forn === c.fechado);
+    if (i >= 0 && pr && precoFinal(pr, i)) return {preco:precoFinal(pr, i), data:c.fechadoEm};
+  }
+  return null;
 }
 
 function imprimir(titulo, info, itens) {
   $('#impressao').innerHTML = `<h1>${esc(titulo)}</h1><p>${esc(info)}</p>
-    <table><tr><th>Qtd</th><th>Descrição</th><th>Preço unitário</th></tr>
-    ${itens.map(i => `<tr><td>${i.qtd}</td><td>${esc(i.desc)}</td><td></td></tr>`).join('')}</table>`;
+    <table><tr><th>Qtd</th><th>Unid</th><th>Descrição</th><th>Preço unitário</th></tr>
+    ${itens.map(i => `<tr><td>${i.qtd}</td><td>${esc(i.unid)}</td><td>${esc(i.desc)}</td><td></td></tr>`).join('')}</table>`;
   print(); // o navegador oferece "Salvar como PDF"
+}
+
+// Mapa no mesmo formato da planilha do comprador: cabeçalho por fornecedor, orçado x negociado, condições e assinaturas.
+function mapaHTML(c, tela) {
+  const itens = lerItens(c.itens), P = c.propostas, tot = P.map(pr => totalProposta(itens, pr));
+  const melhor = Math.min(...tot.filter(t => t.completa).map(t => t.total));
+  const din = v => v > 0 ? rs(v) : '-';
+  const porForn = (rotulo, f, classe = '') => `<tr><th colspan="6">${rotulo}</th>${P.map((pr, k) => `<td colspan="4" class="${classe}">${f(pr, k)}</td>`).join('')}</tr>`;
+  const botoes = (pr, k) => !tela ? '' : `<br><button data-a="editar" data-i="${k}">Editar</button> ${c.fechado === pr.forn
+    ? '<span class="tag">✓ fechado</span>' : `<button data-a="fechar" data-i="${k}">Fechar com este</button>`}`;
+  const comprado = P.findIndex(pr => pr.forn === c.fechado);
+  return `<div class="mapa"><table>
+    <tr><th colspan="${6 + 4 * P.length}" class="titulo">MAPA DE COTAÇÃO${c.empresa ? ' · ' + esc(c.empresa) : ''}</th></tr>
+    <tr><th>Solicitante</th><th>Área</th><th>Data</th><th>Requisição</th><th colspan="2">Aplicação</th>${P.map((pr, k) => `<th colspan="4">Fornecedor ${k + 1}<br>${esc(pr.forn)}${botoes(pr, k)}</th>`).join('')}</tr>
+    <tr><td>${esc(c.solicitante)}</td><td>${esc(c.area)}</td><td>${br(c.data)}</td><td>${esc(c.requisicao)}</td><td colspan="2">${esc(c.aplicacao)}</td>${P.map(pr =>
+      `<td colspan="4"><small>CNPJ: ${esc(pr.cnpj)}<br>Local: ${esc(pr.local)}<br>Vendedor: ${esc(pr.vendedor)} ${esc(pr.fone)}<br>Orçamento nº: ${esc(pr.orcNum)}</small></td>`).join('')}</tr>
+    <tr><th>Item</th><th>Descrição</th><th>Qtd.</th><th>Unid</th><th>Último preço</th><th>Última compra</th>${P.map(() => '<th>Vlr Orç</th><th>Vlr Total</th><th>Vlr Neg</th><th>Vlr Total</th>').join('')}</tr>
+    ${itens.map((it, i) => {
+      const u = ultimaCompra(it.desc, db.cotacoes, c.id);
+      const min = Math.min(...P.map(pr => precoFinal(pr, i)).filter(v => v > 0));
+      return `<tr><td>${i + 1}</td><td>${esc(it.desc)}</td><td>${it.qtd}</td><td>${esc(it.unid)}</td><td>${u ? rs(u.preco) : '-'}</td><td>${u ? br(u.data) : '-'}</td>${P.map(pr => {
+        const marca = precoFinal(pr, i) === min ? 'menor' : '';
+        return `<td>${din(pr.precos[i])}</td><td>${din(pr.precos[i] * it.qtd)}</td><td class="${pr.neg?.[i] ? marca : ''}">${din(pr.neg?.[i])}</td><td class="${marca}">${din(precoFinal(pr, i) * it.qtd)}</td>`;
+      }).join('')}</tr>`;
+    }).join('')}
+    <tr><th colspan="6">Valor total dos produtos</th>${tot.map(t => `<td></td><td><b>${din(t.orc)}</b></td><td></td><td class="${t.completa && t.total === melhor ? 'menor' : ''}"><b>${din(t.total)}</b>${t.completa ? '' : '<br><small>incompleta</small>'}</td>`).join('')}</tr>
+    ${porForn('Condição de pagamento', pr => esc(pr.pagamento))}
+    ${porForn('Diferencial de alíquota ICMS', pr => esc(pr.icms))}
+    ${porForn('Diferencial de alíquota IPI', pr => esc(pr.ipi))}
+    ${porForn('Valor fechado com fornecedor', (pr, k) => c.fechado === pr.forn ? `<b>${rs(tot[k].total)}</b>` : '-')}
+    ${porForn('Desconto', (pr, k) => tot[k].desconto ? (tot[k].desconto * 100).toFixed(1).replace('.', ',') + '%' : '-')}
+    <tr><th colspan="6">Valor total da compra</th><td colspan="${4 * P.length}"><b>${comprado < 0 ? 'nenhum fornecedor fechado' : rs(tot[comprado].total)}</b></td></tr>
+    ${porForn('Tipo de frete', pr => esc(pr.frete))}
+    ${porForn('Prazo de entrega', pr => pr.entrega ? esc(pr.entrega) + ' dias' : '-')}
+    <tr class="assina"><th colspan="6">Comprador: ${esc(c.comprador)}</th><th colspan="${4 * P.length}">Aprovador: ${esc(c.aprovador)}</th></tr>
+  </table></div>`;
 }
 
 function cartaoCotacao(c, abertos) {
   const itens = lerItens(c.itens);
-  const tot = c.propostas.map(pr => totalProposta(itens, pr));
-  const melhor = Math.min(...tot.filter(t => t.completa).map(t => t.total));
-  const mapa = c.propostas.length ? `<div style="overflow-x:auto"><table>
-    <tr><th>Item</th>${c.propostas.map(pr => `<th>${esc(pr.forn)}<br><small>${esc(pr.entrega)} dias</small></th>`).join('')}</tr>
-    ${itens.map((it, i) => {
-      const min = Math.min(...c.propostas.map(pr => pr.precos[i]).filter(v => v > 0));
-      return `<tr><td>${it.qtd} × ${esc(it.desc)}</td>${c.propostas.map(pr =>
-        `<td>${pr.precos[i] > 0 ? (pr.precos[i] === min ? `<b>${rs(pr.precos[i])}</b>` : rs(pr.precos[i])) : '-'}</td>`).join('')}</tr>`;
-    }).join('')}
-    <tr><th>Total</th>${tot.map(t => `<th>${rs(t.total)}${t.completa ? (t.total === melhor ? ' ✓ menor' : '') : '<br><small>incompleta</small>'}</th>`).join('')}</tr>
-  </table></div>` : '<p>Nenhuma proposta anotada.</p>';
-
+  const campo = (nome, rotulo, extra = '') => `<label>${rotulo}<input name="${nome}" ${extra}></label>`;
   return `<details data-id="${esc(c.id)}" ${abertos.has(c.id) ? 'open' : ''}>
-    <summary><b>${esc(c.titulo)}</b> <span class="tag">${esc(c.tipo)}</span> <span class="tag">${c.propostas.length} proposta(s)</span> até ${br(c.ate)}</summary>
-    ${mapa}
+    <summary><b>${esc(c.titulo)}</b> <span class="tag">${esc(c.tipo)}</span> <span class="tag">${c.propostas.length} proposta(s)</span> ${c.fechado ? `<span class="tag">fechado: ${esc(c.fechado)}</span>` : ''} até ${br(c.ate)}</summary>
+    ${c.propostas.length ? mapaHTML(c, true) : '<p>Anote a primeira proposta para montar o mapa.</p>'}
     <form class="box fProp">
-      <div class="row"><input name="forn" placeholder="Fornecedor" aria-label="Fornecedor" required>
-        <label>Entrega em (dias)<input name="entrega" type="number" min="0" required></label></div>
-      ${itens.map((it, i) => `<div class="row"><label>${it.qtd} × ${esc(it.desc)} (preço unitário)<input name="p${i}" type="number" step="0.01" min="0"></label></div>`).join('')}
-      <button>Anotar proposta</button>
+      <b>Proposta de fornecedor</b>
+      <div class="grid">
+        ${campo('forn', 'Razão social', 'required')}${campo('cnpj', 'CNPJ')}${campo('local', 'Local')}
+        ${campo('vendedor', 'Vendedor')}${campo('fone', 'Telefone', 'inputmode="tel"')}${campo('orcNum', 'Orçamento / OS nº')}
+        ${campo('pagamento', 'Condição de pagamento')}${campo('icms', 'Dif. alíquota ICMS')}${campo('ipi', 'Dif. alíquota IPI')}
+        <label>Tipo de frete<select name="frete"><option>CIF</option><option>FOB</option></select></label>
+        ${campo('entrega', 'Entrega em (dias)', 'type="number" min="0" required')}
+      </div>
+      ${itens.map((it, i) => `<div class="row"><span>${it.qtd} ${esc(it.unid)} × ${esc(it.desc)}</span>
+        <label>Vlr orçado<input name="p${i}" type="number" step="0.01" min="0"></label>
+        <label>Vlr negociado<input name="n${i}" type="number" step="0.01" min="0"></label></div>`).join('')}
+      <button>Salvar proposta</button>
     </form>
-    <div class="row"><button data-a="pdf">Gerar PDF para o fornecedor</button><button data-a="excluir">Excluir</button></div>
+    <div class="row"><button data-a="pdf">Gerar PDF para o fornecedor</button>${c.propostas.length ? '<button data-a="mapa">Imprimir mapa</button>' : ''}<button data-a="excluir">Excluir</button></div>
   </details>`;
 }
 
@@ -356,9 +416,12 @@ function eventos() {
   $('#cotacoes').onsubmit = e => {
     e.preventDefault();
     const c = db.cotacoes.find(x => x.id === e.target.closest('details').dataset.id);
-    const f = e.target, forn = f.forn.value.trim();
-    const pr = {forn, entrega:f.entrega.value, precos:lerItens(c.itens).map((_, i) => Number(f[`p${i}`].value))};
-    c.propostas = [...c.propostas.filter(x => x.forn.toLowerCase() !== forn.toLowerCase()), pr];
+    const d = Object.fromEntries(new FormData(e.target)), itens = lerItens(c.itens);
+    const pr = {...Object.fromEntries(['cnpj','local','vendedor','fone','orcNum','pagamento','icms','ipi','frete','entrega'].map(k => [k, d[k]])),
+      forn:d.forn.trim(), precos:itens.map((_, i) => Number(d[`p${i}`])), neg:itens.map((_, i) => Number(d[`n${i}`]))};
+    const k = c.propostas.findIndex(x => x.forn.toLowerCase() === pr.forn.toLowerCase());
+    if (k < 0) c.propostas.push(pr);
+    else { if (c.fechado === c.propostas[k].forn) c.fechado = pr.forn; c.propostas[k] = pr; }
     salvar();
   };
   $('#cotacoes').onclick = e => {
@@ -366,6 +429,23 @@ function eventos() {
     if (!a) return;
     const c = db.cotacoes.find(x => x.id === e.target.closest('details').dataset.id);
     if (a === 'pdf') return imprimir(`Pedido de cotação: ${c.titulo}`, `Responder até ${br(c.ate)}. Informe preço unitário e prazo de entrega.`, lerItens(c.itens));
+    const pr = c.propostas[e.target.dataset.i];
+    if (a === 'mapa') {
+      $('#impressao').innerHTML = '<style>@page{size:A4 landscape;margin:0}</style>' + mapaHTML(c, false);
+      return print();
+    }
+    if (a === 'fechar') {
+      if (!totalProposta(lerItens(c.itens), pr).completa && !confirm('Essa proposta está com item sem preço. Fechar mesmo assim?')) return;
+      c.fechado = pr.forn; c.fechadoEm = hoje();
+      return salvar();
+    }
+    if (a === 'editar') {
+      const f = e.target.closest('details').querySelector('.fProp');
+      for (const [k, v] of Object.entries(pr)) if (f[k]) f[k].value = v;
+      pr.precos.forEach((v, i) => { if (f[`p${i}`]) f[`p${i}`].value = v || ''; });
+      pr.neg?.forEach((v, i) => { if (f[`n${i}`]) f[`n${i}`].value = v || ''; });
+      return f.scrollIntoView();
+    }
     if (!confirm(`Excluir a cotação ${c.titulo}?`)) return;
     db.cotacoes = db.cotacoes.filter(x => x !== c);
     salvar();
@@ -421,6 +501,11 @@ function teste() {
   ok(it.length === 2 && it[0].qtd === 10 && it[1].qtd === 1, 'itens');
   const t = totalProposta(it, {precos:[2, 0]});
   ok(t.total === 20 && !t.completa, 'total da proposta');
+  const n2 = totalProposta(it, {precos:[10, 5], neg:[9, 0]});
+  ok(n2.orc === 105 && n2.total === 95 && n2.completa && Math.abs(n2.desconto - (95 / 105 - 1)) < 1e-9, 'orçado x negociado');
+  ok(lerItens('2; m; Cabo')[0].unid === 'm', 'unidade');
+  const hist = [{id:'x', itens:'10; Cabo', fechado:'ACME', fechadoEm:'2026-12-01', propostas:[{forn:'ACME', precos:[7]}]}];
+  ok(ultimaCompra('cabo', hist, 'y').preco === 7 && ultimaCompra('cabo', hist, 'x') === null, 'última compra');
   ok(esc('<img>') === '&#60;img&#62;', 'escape');
 }
 
