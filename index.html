@@ -72,6 +72,10 @@ table{border-collapse:collapse;width:100%;background:#fff} td,th{border-bottom:1
 a{color:var(--ouro-escuro);font-weight:700}
 small{color:var(--cinza)}
 #impressao{display:none}
+#fGrupos{display:flex;flex-wrap:wrap;gap:6px 18px;border:1px solid var(--linha);border-radius:12px;padding:8px 14px 10px;margin:8px 0 0;background:#fff}
+#fGrupos legend{font-size:.8rem;font-weight:700;padding:0 4px}
+#fGrupos label{display:flex;align-items:center;gap:6px;cursor:pointer}
+#fGrupos input{width:18px;height:18px;margin:0;accent-color:var(--marinho)}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:8px}
 #abas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 #abas button{background:#fff;color:var(--marinho);border:1px solid var(--linha);font-size:13px}
@@ -202,8 +206,8 @@ small{color:var(--cinza)}
   </form>
 </details>
 <input id="buscaPed" type="search" placeholder="Buscar por número, fornecedor ou produto" aria-label="Buscar na lista de pedidos">
+<fieldset id="fGrupos"><legend>Ver os pedidos (marque um ou mais)</legend><label><input type="checkbox" value="andamento">Em andamento</label><label><input type="checkbox" value="esperando">Esperando aprovação</label><label><input type="checkbox" value="revisao">Em revisão</label><label><input type="checkbox" value="aprovado">Aprovados</label><label><input type="checkbox" value="recusado">Recusados</label></fieldset>
 <div class="grid2">
-  <label>Aprovação<select id="fApr"><option value="">Todos</option><option value="aprovacao">Não aprovados (esperando o gestor)</option><option value="revisao">Em revisão</option><option value="aprovado">Aprovados</option><option value="recusado">Recusados</option></select></label>
   <label>Entrega<select id="fEnt"><option value="">Todas</option><option>Orçamento</option><option>Atrasado</option><option>Entrega hoje</option><option>Vence em breve</option><option>Transporte</option><option>Produção</option><option>Conserto</option><option>Entregue</option><option>Cancelado</option></select></label>
 </div>
 <p id="qtdPed" aria-live="polite"></p>
@@ -399,6 +403,9 @@ function situacaoReq(r) {
 const notasDe = p => db.notas.filter(n => n.pid === p.id);
 const compra = p => p.status === 'aprovado' && !['Cancelado','Orçamento'].includes(p.fase);
 const aberto = p => compra(p) && !p.recebido;
+// Grupos marcáveis na lista de pedidos: basta o pedido entrar em um dos marcados.
+const GRUPOS = {andamento: p => aberto(p), esperando: p => p.status === 'aprovacao', revisao: p => p.status === 'revisao',
+  aprovado: p => compra(p), recusado: p => p.status === 'recusado'};
 const FILTROS = {
   aprovacao: ['Esperando aprovação', p => p.status === 'aprovacao'],
   follow:    ['Follow-up para hoje', p => aberto(p) && p.prox && p.prox <= hoje()],
@@ -548,9 +555,10 @@ function desenhar() {
     `<button data-f="${k}" aria-pressed="${filtro === k}"><b>${db.pedidos.filter(f).length}</b>${nome}</button>`).join('')
     + `<button data-f="notas"><b>${soltas}</b>Notas sem pedido</button>`;
 
-  const q = $('#buscaPed').value.trim().toLowerCase(), apr = $('#fApr').value, ent = $('#fEnt').value;
+  const q = $('#buscaPed').value.trim().toLowerCase(), ent = $('#fEnt').value;
+  const marcados = [...document.querySelectorAll('#fGrupos input:checked')].map(i => i.value);
   const lista = db.pedidos
-    .filter(p => (!filtro || FILTROS[filtro][1](p)) && (!apr || p.status === apr) && (!ent || (p.status === 'aprovado' && situacao(p) === ent))
+    .filter(p => (!filtro || FILTROS[filtro][1](p)) && (!marcados.length || marcados.some(g => GRUPOS[g](p))) && (!ent || (p.status === 'aprovado' && situacao(p) === ent))
       && `${p.num} ${p.forn} ${p.itens}`.toLowerCase().includes(q))
     .sort(porSituacao);
   $('#qtdPed').textContent = `${lista.length} de ${db.pedidos.length} pedido(s)`;
@@ -792,7 +800,7 @@ function eventos() {
   $('#papel').onchange = desenhar;
   $('#busca').oninput = desenhar;
   $('#buscaPed').oninput = desenhar;
-  $('#fApr').onchange = desenhar;
+  $('#fGrupos').onchange = desenhar;
   $('#fEnt').onchange = desenhar;
   $('#painel').onclick = e => {
     const f = e.target.closest('button')?.dataset.f;
@@ -884,7 +892,8 @@ function eventos() {
       if (p) Object.assign(p, dados);
       else db.pedidos.push(p = {...dados, id:crypto.randomUUID(), cotId:c.id, recebido:'', prox:'', log:[],
         num:String(Math.max(0, ...db.pedidos.map(x => Number(digitos(x.num)) || 0)) + 1)});
-      filtro = ''; $('#fApr').value = $('#fEnt').value = $('#buscaPed').value = '';
+      filtro = ''; $('#fEnt').value = $('#buscaPed').value = '';
+      for (const i of document.querySelectorAll('#fGrupos input')) i.checked = false;
       salvar(); return abrirNaTela('pedido', '#pedidos', p.id);
     }
     if (a === 'editar') {
