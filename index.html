@@ -385,6 +385,8 @@ function resumo(pedidos, chave) {
   return Object.values(m);
 }
 let filtroSit = '';
+// Pendentes primeiro (o mais atrasado no topo); entregues e cancelados vão para o fim.
+const fim = p => ['Entregue','Cancelado'].includes(situacao(p));
 function desenharFollow() {
   const q = $('#busca').value.trim().toLowerCase();
   const conta = {};
@@ -394,7 +396,7 @@ function desenharFollow() {
 
   const linhas = db.pedidos
     .filter(p => (!filtroSit || situacao(p) === filtroSit) && `${p.num} ${p.forn} ${p.itens} ${p.solicitante || ''}`.toLowerCase().includes(q))
-    .sort((a, b) => a.prazo.localeCompare(b.prazo));
+    .sort((a, b) => fim(a) - fim(b) || (fim(a) ? b.prazo.localeCompare(a.prazo) : a.prazo.localeCompare(b.prazo)));
   const cel = (rotulo, v) => `<td data-r="${rotulo}">${v}</td>`;
   $('#follow').innerHTML = linhas.length ? `<div class="fu"><table><thead><tr>${['Data','Solicitante','Centro de custo','Produto ou serviço','Aplicação','Valor','Pedido','Fornecedor','Dt entrega','Status','Obs'].map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>${linhas.map(p => {
     const sit = situacao(p);
