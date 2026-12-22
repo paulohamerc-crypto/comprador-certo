@@ -11,7 +11,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--fundo);color:var(--tinta)}
 h1,h2,button,summary b,.marca,.cards b{font-family:Montserrat,"Segoe UI",sans-serif}
-header{background:radial-gradient(700px 320px at 85% 0,#d4af5a3d,transparent 70%),var(--marinho);color:#fff;padding:22px 16px 74px}
+header{background:radial-gradient(700px 320px at 85% 0,#d4af5a3d,transparent 70%),var(--marinho);color:#fff;padding:22px 16px}
 .topo,main{max-width:960px;margin:auto}
 .topo{display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .marca{display:flex;gap:12px;align-items:center}
@@ -19,7 +19,7 @@ header{background:radial-gradient(700px 320px at 85% 0,#d4af5a3d,transparent 70%
 h1{font-size:1.5rem;font-weight:900;margin:0;line-height:1.1} h1 span{color:var(--ouro)}
 .marca small{display:block;font-size:11px;font-weight:700;letter-spacing:2px;color:#b9c2cf;text-transform:uppercase}
 header label{color:#d5dce6}
-main{padding:0 16px 40px}
+main{padding:14px 16px 40px}
 h2{font-size:1.05rem;margin:2rem 0 .6rem;padding-left:10px;border-left:4px solid var(--ouro);line-height:1.2}
 input,select,textarea{font:inherit;width:100%;padding:9px 11px;border:1px solid #cfc6b2;border-radius:10px;background:#fff;color:var(--tinta)}
 input[type=file]{padding:7px}
@@ -31,9 +31,9 @@ form button:hover,[data-a=aprovar]:hover,[data-a=receber]:hover{filter:brightnes
 [data-a=excluir],[data-a=recusar],[data-a=desfazer]{background:none;border:1px solid #d8b4ae;color:#a5211a}
 [data-a=excluir]:hover,[data-a=recusar]:hover,[data-a=desfazer]:hover{filter:none;background:#fde3e0}
 :focus-visible{outline:3px solid #3d8bfd;outline-offset:2px}
-form.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px;align-items:end}
+form.grid,.fProp .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px;align-items:end}
 label{display:grid;gap:3px;font-size:.82rem;font-weight:600}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:-52px 0 20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 20px}
 .cards button{text-align:left;background:#fff;color:var(--cinza);border:2px solid transparent;border-radius:16px;padding:14px 16px;font-size:13px;box-shadow:0 10px 30px #0c203824}
 .cards button:hover{filter:none;border-color:var(--linha)}
 .cards button[aria-pressed=true]{border-color:var(--ouro)}
@@ -48,6 +48,10 @@ table{border-collapse:collapse;width:100%;background:#fff} td,th{border-bottom:1
 a{color:var(--ouro-escuro);font-weight:700}
 small{color:var(--cinza)}
 #impressao{display:none}
+#abas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+#abas button{background:#fff;color:var(--marinho);border:1px solid var(--linha);font-size:13px}
+#abas button[aria-current=step]{background:var(--marinho);color:#fff}
+.guia{color:var(--cinza);margin-top:-6px}
 .fu{overflow-x:auto}
 .fu table{font-size:12px}
 @media screen and (min-width:701px){.fu{width:calc(100vw - 48px);margin-left:calc(50% - 50vw + 16px)} .fu td,.fu th{padding:6px 5px}}
@@ -87,38 +91,39 @@ small{color:var(--cinza)}
   </label>
 </div></header>
 <main>
-<div class="cards" id="painel"></div>
-<nav class="row"><a href="#secFollow">Follow-up</a> · <a href="#secPedidos">Pedidos</a> · <a href="#cotacoes">Cotações</a> · <a href="#notas">Notas</a></nav>
+<nav id="abas" aria-label="Etapas da compra"><button data-ir="inicio">Início</button><button data-ir="req">1 Requisição</button><button data-ir="cot">2 Cotação</button><button data-ir="pedido">3 Pedido</button><button data-ir="follow">4 Follow-up</button><button data-ir="nota">5 Nota fiscal</button></nav>
 
-<details id="novo">
-  <summary><b>+ Novo pedido</b></summary>
-  <form class="grid" id="fPedido">
-    <label>Nº do pedido<input name="num" required></label>
-    <label>Data<input name="data" type="date"></label>
-    <label>Solicitante<input name="solicitante"></label>
-    <label>Centro de custo<input name="centro" list="centros"></label><datalist id="centros"></datalist>
+<section data-aba="inicio" hidden>
+<h2>O que precisa de você hoje</h2>
+<p class="guia">A compra anda em 5 etapas: alguém pede (requisição), você pesquisa preço (cotação), o gestor aprova o pedido, você cobra a entrega (follow-up) e confere a nota.</p>
+<div class="cards" id="painel"></div>
+<details><summary><b>Indicadores de compras</b></summary><div id="indicadores"></div><h3>Lead time por fornecedor</h3><div id="lead"></div></details>
+<details><summary><b>Cópia de segurança</b></summary><div class="row">
+  <button id="exportar">Baixar cópia</button>
+  <label>Restaurar<input type="file" id="importar" accept=".json"></label>
+</div></details>
+</section>
+
+<section data-aba="req" hidden>
+<h2>1. Requisição de compra</h2>
+<p class="guia">Quem precisa do material registra o pedido aqui. Depois é só clicar em "Cotar".</p>
+<details id="novaReq">
+  <summary><b>+ Nova requisição</b></summary>
+  <form class="grid" id="fReq">
+    <label>Solicitante<input name="solicitante" required></label>
+    <label>Área<input name="area"></label>
     <label>Aplicação<input name="aplicacao"></label>
-    <label>Fornecedor<input name="forn" required></label>
-    <label>CNPJ (opcional)<input name="cnpj" inputmode="numeric"></label>
-    <label>WhatsApp do fornecedor<input name="fone" inputmode="tel" placeholder="67 9..."></label>
-    <label>Valor total (R$)<input name="valor" type="number" step="0.01" min="0" required></label>
-    <label>Entrega prometida<input name="prazo" type="date" required></label>
-    <label style="grid-column:1/-1">Produto ou serviço<textarea name="itens" rows="3" required></textarea></label>
-    <label style="grid-column:1/-1">Observação<input name="obs"></label>
-    <button>Enviar para aprovação</button>
+    <label>Precisa até<input name="ate" type="date" required></label>
+    <label style="grid-column:1/-1">Itens, um por linha: quantidade; unidade; descrição<textarea name="itens" rows="4" required placeholder="10; m; Cabo flexível 120 mm²"></textarea></label>
+    <button>Salvar requisição</button>
   </form>
 </details>
+<div id="requisicoes"></div>
+</section>
 
-<h2 id="secFollow">Follow-up</h2>
-<input id="busca" type="search" placeholder="Buscar por pedido, fornecedor, produto ou solicitante" aria-label="Buscar pedido">
-<div class="row" id="chips"></div>
-<div id="follow"></div>
-<details><summary><b>Indicadores de compras</b></summary><div id="indicadores"></div></details>
-
-<h2 id="secPedidos">Pedidos</h2>
-<div id="pedidos"></div>
-
-<h2>Cotações</h2>
+<section data-aba="cot" hidden>
+<h2>2. Cotação</h2>
+<p class="guia">Peça preço a 3 fornecedores, anote as propostas e feche com um. Depois clique em "Gerar pedido".</p>
 <details id="novaCot">
   <summary><b>+ Nova cotação</b></summary>
   <form class="grid" id="fCot">
@@ -138,19 +143,48 @@ small{color:var(--cinza)}
   </form>
 </details>
 <div id="cotacoes"></div>
+<div id="cotacoes"></div>
+</section>
 
-<h2>Notas fiscais</h2>
+<section data-aba="pedido" hidden>
+<h2>3. Pedido e aprovação</h2>
+<p class="guia">O pedido vai para o gestor aprovar (para testar, mude "Estou usando como" para Gestor). Aprovado, gere o PDF e mande ao fornecedor.</p>
+<details id="novo">
+  <summary><b>+ Novo pedido</b></summary>
+  <form class="grid" id="fPedido">
+    <label>Nº do pedido<input name="num" required></label>
+    <label>Data<input name="data" type="date"></label>
+    <label>Solicitante<input name="solicitante"></label>
+    <label>Centro de custo<input name="centro" list="centros"></label><datalist id="centros"></datalist>
+    <label>Aplicação<input name="aplicacao"></label>
+    <label>Fornecedor<input name="forn" required></label>
+    <label>CNPJ (opcional)<input name="cnpj" inputmode="numeric"></label>
+    <label>WhatsApp do fornecedor<input name="fone" inputmode="tel" placeholder="67 9..."></label>
+    <label>Valor total (R$)<input name="valor" type="number" step="0.01" min="0" required></label>
+    <label>Entrega prometida<input name="prazo" type="date" required></label>
+    <label style="grid-column:1/-1">Produto ou serviço<textarea name="itens" rows="3" required></textarea></label>
+    <label style="grid-column:1/-1">Observação<input name="obs"></label>
+    <button>Enviar para aprovação</button>
+  </form>
+</details>
+<div id="filtroAtivo"></div>
+<div id="pedidos"></div>
+</section>
+
+<section data-aba="follow" hidden>
+<h2>4. Follow-up</h2>
+<p class="guia">Acompanhe a entrega. O status muda sozinho pela data. Chegou? Marque "Entregue".</p>
+<input id="busca" type="search" placeholder="Buscar por pedido, fornecedor, produto ou solicitante" aria-label="Buscar pedido">
+<div class="row" id="chips"></div>
+<div id="follow"></div>
+</section>
+
+<section data-aba="nota" hidden>
+<h2>5. Nota fiscal</h2>
+<p class="guia">Coloque o XML da NF-e. O sistema procura o pedido e avisa nota sem pedido.</p>
 <label>Adicionar XML de NF-e<input type="file" id="xml" accept=".xml" multiple></label>
 <div id="notas"></div>
-
-<h2>Lead time por fornecedor</h2>
-<div id="lead"></div>
-
-<h2>Cópia de segurança</h2>
-<div class="row">
-  <button id="exportar">Baixar cópia</button>
-  <label>Restaurar<input type="file" id="importar" accept=".json"></label>
-</div>
+</section>
 
 <small>Protótipo: os dados ficam só neste navegador. A troca Comprador/Gestor é uma simulação, sem senha.</small>
 </main>
@@ -282,7 +316,7 @@ function cartaoCotacao(c, abertos) {
         <label>Vlr negociado<input name="n${i}" type="number" step="0.01" min="0"></label></div>`).join('')}
       <button>Salvar proposta</button>
     </form>
-    <div class="row"><button data-a="pdf">Gerar PDF para o fornecedor</button>${c.propostas.length ? '<button data-a="mapa">Imprimir mapa</button>' : ''}<button data-a="excluir">Excluir</button></div>
+    <div class="row">${c.fechado ? '<button data-a="pedido">Gerar pedido</button>' : ''}<button data-a="pdf">Gerar PDF para o fornecedor</button>${c.propostas.length ? '<button data-a="mapa">Imprimir mapa</button>' : ''}<button data-a="excluir">Excluir</button></div>
   </details>`;
 }
 
@@ -300,6 +334,20 @@ function leadTime(pedidos) {
 }
 
 let db = {pedidos:[], notas:[], cotacoes:[]}, filtro = '';
+function mostrar(aba) {
+  for (const s of document.querySelectorAll('[data-aba]')) s.hidden = s.dataset.aba !== aba;
+  for (const b of document.querySelectorAll('[data-ir]')) b.setAttribute('aria-current', b.dataset.ir === aba ? 'step' : 'false');
+}
+// Leva os dados de uma etapa para o formulário da próxima.
+function preencher(aba, form, detalhe, dados) {
+  mostrar(aba); form.reset(); detalhe.open = true;
+  for (const [k, v] of Object.entries(dados)) if (form[k]) form[k].value = v ?? '';
+  detalhe.scrollIntoView();
+}
+function situacaoReq(r) {
+  const c = db.cotacoes.find(x => x.requisicao === r.num);
+  return !c ? 'aguardando cotação' : c.fechado ? 'cotação fechada' : 'em cotação';
+}
 
 const notasDe = p => db.notas.filter(n => n.pid === p.id);
 const compra = p => p.status === 'aprovado' && p.fase !== 'Cancelado';
@@ -409,6 +457,12 @@ function cartaoPedido(p, abertos) {
 }
 
 function desenhar() {
+  $('#requisicoes').innerHTML = (db.requisicoes ??= []).map(r => `<div class="box row" data-id="${esc(r.id)}">
+      <span><b>${esc(r.num)}</b> · ${esc(r.solicitante)} · precisa até ${br(r.ate)}<br><small style="white-space:pre-wrap">${esc(r.itens)}</small></span>
+      <span class="tag">${situacaoReq(r)}</span>
+      ${situacaoReq(r) === 'aguardando cotação' ? '<button data-a="cotar">Cotar</button>' : ''}<button data-a="excluir">Excluir</button>
+    </div>`).join('') || '<p>Nenhuma requisição ainda.</p>';
+  $('#filtroAtivo').innerHTML = filtro ? `<p>Mostrando só: <b>${FILTROS[filtro][0]}</b> <button id="verTodos">Ver todos</button></p>` : '';
   const abertos = new Set([...document.querySelectorAll('#pedidos details[open]')].map(d => d.dataset.id));
   const soltas = db.notas.filter(n => !n.pid).length;
   $('#painel').innerHTML = Object.entries(FILTROS).map(([k, [nome, f]]) =>
@@ -444,6 +498,29 @@ function desenhar() {
 }
 
 function eventos() {
+  $('#abas').onclick = e => {
+    const aba = e.target.dataset.ir;
+    if (aba) mostrar(aba);
+  };
+  $('#filtroAtivo').onclick = e => {
+    if (e.target.id === 'verTodos') { filtro = ''; desenhar(); }
+  };
+  $('#fReq').onsubmit = e => {
+    e.preventDefault();
+    const n = Math.max(0, ...db.requisicoes.map(r => Number(r.num.slice(4)))) + 1;
+    db.requisicoes.push({...Object.fromEntries(new FormData(e.target)), id:crypto.randomUUID(), num:`REQ-${n}`, data:hoje()});
+    e.target.reset(); $('#novaReq').open = false; salvar();
+  };
+  $('#requisicoes').onclick = e => {
+    const a = e.target.dataset.a;
+    if (!a) return;
+    const r = db.requisicoes.find(x => x.id === e.target.closest('[data-id]').dataset.id);
+    if (a === 'cotar') return preencher('cot', $('#fCot'), $('#novaCot'), {titulo:`${r.num} - ${r.aplicacao || r.solicitante}`,
+      solicitante:r.solicitante, area:r.area, aplicacao:r.aplicacao, requisicao:r.num, data:hoje(), itens:r.itens});
+    if (!confirm(`Excluir a requisição ${r.num}?`)) return;
+    db.requisicoes = db.requisicoes.filter(x => x !== r);
+    salvar();
+  };
   $('#chips').onclick = e => {
     const b = e.target.closest('[data-sit]');
     if (b) { filtroSit = b.dataset.sit; desenhar(); }
@@ -469,8 +546,8 @@ function eventos() {
   $('#painel').onclick = e => {
     const f = e.target.closest('button')?.dataset.f;
     if (!f) return;
-    if (f === 'notas') return $('#notas').scrollIntoView();
-    filtro = filtro === f ? '' : f; desenhar();
+    if (f === 'notas') return mostrar('nota');
+    filtro = f; desenhar(); mostrar('pedido');
   };
   $('#pedidos').onclick = e => {
     const a = e.target.dataset.a, card = e.target.closest('details');
@@ -526,6 +603,12 @@ function eventos() {
     if (!a) return;
     const c = db.cotacoes.find(x => x.id === e.target.closest('details').dataset.id);
     if (a === 'pdf') return imprimir(`Pedido de cotação: ${c.titulo}`, `Responder até ${br(c.ate)}. Informe preço unitário e prazo de entrega.`, lerItens(c.itens));
+    if (a === 'pedido') {
+      const f = c.propostas.find(x => x.forn === c.fechado);
+      return preencher('pedido', $('#fPedido'), $('#novo'), {forn:f.forn, cnpj:f.cnpj, fone:f.fone, itens:c.itens,
+        valor:totalProposta(lerItens(c.itens), f).total.toFixed(2), data:hoje(), solicitante:c.solicitante, centro:c.area, aplicacao:c.aplicacao,
+        prazo:new Date(Date.now() + Number(f.entrega) * 864e5).toLocaleDateString('sv')});
+    }
     const pr = c.propostas[e.target.dataset.i];
     if (a === 'mapa') {
       $('#impressao').innerHTML = '<style>@page{size:A4 landscape;margin:0}</style>' + mapaHTML(c, false);
@@ -616,7 +699,8 @@ if (location.hash === '#teste') {
 } else {
   try { db = JSON.parse(localStorage.getItem('compradorCerto')) || db; }
   catch { alert('Os dados salvos estão corrompidos. Restaure uma cópia de segurança.'); }
-  eventos(); desenhar();
+  eventos();
+  mostrar('inicio'); desenhar();
 }
 </script>
 </body>
