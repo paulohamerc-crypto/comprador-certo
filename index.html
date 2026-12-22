@@ -131,13 +131,15 @@ small{color:var(--cinza)}
 
 <section data-aba="req" hidden>
 <h2>1. Pedir preço aos fornecedores</h2>
-<p class="guia">Anote o que alguém da empresa pediu (a requisição) e mande aos fornecedores por PDF ou WhatsApp. Quando responderem, clique em "Lançar propostas".</p>
+<p class="guia">Quem precisa (manutenção, produção, escritório) abre a requisição e manda aos fornecedores por PDF ou WhatsApp. Depois acompanha aqui mesmo, até a entrega.</p>
 <details id="novaReq">
   <summary><b>+ O que preciso cotar</b></summary>
   <form class="grid" id="fReq">
     <label>Solicitante<input name="solicitante" required></label>
     <label>Área<input name="area"></label>
-    <label>Aplicação<input name="aplicacao"></label>
+    <label>Equipamento / aplicação<input name="aplicacao"></label>
+    <label>Nº da OS (manutenção)<input name="os"></label>
+    <label>Urgência<select name="urgencia"><option>Normal</option><option>Urgente</option><option>Máquina parada</option></select></label>
     <label>Fornecedor responder até<input name="ate" type="date" required></label>
     <label style="grid-column:1/-1">Itens, um por linha: quantidade; unidade; descrição<textarea name="itens" rows="4" required placeholder="10; m; Cabo flexível 120 mm²"></textarea></label>
     <button>Salvar</button>
@@ -177,6 +179,7 @@ small{color:var(--cinza)}
 <details id="novo">
   <summary><b>+ Novo pedido</b></summary>
   <form class="grid" id="fPedido">
+    <input type="hidden" name="requisicao">
     <label>Nº do pedido<input name="num" required></label>
     <label>Data<input name="data" type="date"></label>
     <label>Solicitante<input name="solicitante"></label>
@@ -371,6 +374,8 @@ function preencher(aba, form, detalhe, dados) {
   detalhe.scrollIntoView();
 }
 function situacaoReq(r) {
+  const p = db.pedidos.find(x => x.requisicao === r.num && x.status !== 'recusado');
+  if (p) return situacao(p);
   const c = db.cotacoes.find(x => x.requisicao === r.num);
   if (c?.fechado) return 'cotação fechada';
   if (c?.propostas.length) return 'recebendo propostas';
@@ -506,9 +511,9 @@ function cartaoPedido(p, abertos) {
 
 function desenhar() {
   $('#requisicoes').innerHTML = (db.requisicoes ??= []).map(r => `<div class="box row" data-id="${esc(r.id)}" data-cor="${situacaoReq(r)}">
-      <span><b>${esc(r.num)}</b> · ${esc(r.solicitante)} · responder até ${br(r.ate)}<br><small style="white-space:pre-wrap">${esc(r.itens)}</small></span>
-      <span class="tag" data-cor="${situacaoReq(r)}">${situacaoReq(r)}</span>
-      <button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp</button><button data-a="cotar">Lançar propostas</button><button data-a="excluir">Excluir</button>
+      <span><b>${esc(r.num)}</b>${r.os ? ` · OS ${esc(r.os)}` : ''}${r.urgencia && r.urgencia !== 'Normal' ? ` <span class="tag" data-cor="Atrasado">${esc(r.urgencia)}</span>` : ''} · ${esc(r.solicitante)} · responder até ${br(r.ate)}<br><small style="white-space:pre-wrap">${esc(r.itens)}</small></span>
+      <span class="tag" data-cor="${situacaoReq(r)}">${situacaoReq(r)}</span>${db.pedidos.filter(p => p.requisicao === r.num).map(p => `<small>pedido ${esc(p.num)} · entrega ${br(p.prazo)}</small>`).join('')}
+      ${db.pedidos.some(p => p.requisicao === r.num && p.status !== 'recusado') ? '' : '<button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp</button><button data-a="cotar">Lançar propostas</button>'}<button data-a="excluir">Excluir</button>
     </div>`).join('') || '<p>Nenhuma requisição ainda.</p>';
   $('#filtroAtivo').innerHTML = filtro ? `<p>Mostrando só: <b>${FILTROS[filtro][0]}</b> <button id="verTodos">Ver todos</button></p>` : '';
   const abertos = new Set([...document.querySelectorAll('#pedidos details[open]')].map(d => d.dataset.id));
@@ -678,7 +683,7 @@ function eventos() {
       const f = c.propostas.find(x => x.forn === c.fechado);
       return preencher('pedido', $('#fPedido'), $('#novo'), {forn:f.forn, cnpj:f.cnpj, fone:f.fone, itens:c.itens,
         valor:totalProposta(lerItens(c.itens), f).total.toFixed(2), data:hoje(), solicitante:c.solicitante, centro:c.area, aplicacao:c.aplicacao,
-        prazo:new Date(Date.now() + Number(f.entrega) * 864e5).toLocaleDateString('sv')});
+        requisicao:c.requisicao, prazo:new Date(Date.now() + Number(f.entrega) * 864e5).toLocaleDateString('sv')});
     }
     const pr = c.propostas[e.target.dataset.i];
     if (a === 'mapa') {
@@ -761,6 +766,9 @@ function teste() {
   ok(situacao(q, '2026-12-11') === 'Atrasado' && situacao(q, '2026-12-10') === 'Entrega hoje' && situacao(q, '2026-12-08') === 'Vence em breve' && situacao(q, '2026-12-01') === 'Transporte', 'status pela data');
   ok(situacao({...q, fase:'Produção'}, '2026-12-11') === 'Produção' && situacao({...q, recebido:'2026-12-09'}) === 'Entregue', 'fase e entrega');
   ok(resumo([q, {...q, fase:'Cancelado'}], x => x.forn)[0].valor === 10, 'cancelado fora do total');
+  const antes = db; db = {cotacoes:[], pedidos:[{...q, status:'aprovado', requisicao:'REQ-1', fase:'Conserto'}]};
+  const andamento = situacaoReq({num:'REQ-1'}); db = antes;
+  ok(andamento === 'Conserto', 'requisição acompanha o pedido');
   ok(esc('<img>') === '&#60;img&#62;', 'escape');
 }
 
