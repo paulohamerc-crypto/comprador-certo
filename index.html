@@ -592,7 +592,7 @@ function cotacaoDe(r) {
 function propostaDaResposta(d, c) {
   const t = v => String(v ?? '').slice(0, 120);
   const itens = lerItens(c.itens);
-  return {forn:t(d.forn).trim(), cnpj:t(d.cnpj), local:t(d.local), vendedor:t(d.vendedor), fone:t(d.fone), orcNum:t(d.orcNum), pagamento:t(d.pagamento),
+  return {forn:t(d.forn).trim(), cnpj:t(d.cnpj), email:t(d.email), endereco:t(d.endereco), local:t(d.local), vendedor:t(d.vendedor), fone:t(d.fone), orcNum:t(d.orcNum), pagamento:t(d.pagamento),
     icms:'', ipi:'', frete:d.frete === 'FOB' ? 'FOB' : 'CIF', entrega:String(Math.max(0, parseInt(d.entrega) || 0)),
     precos:itens.map((_, i) => Math.max(0, Number(d.precos?.[i]) || 0)), neg:itens.map(() => 0)};
 }
@@ -609,50 +609,105 @@ function receberResposta(texto) {
   if (k < 0) c.propostas.push(pr); else c.propostas[k] = pr;
   $('#fMapa').value = ''; salvar(); abrirNaTela('cot', '#cotacoes', c.id);
 }
-// CNPJ: primeiro o que já está salvo; senão, consulta pública do cartão CNPJ (BrasilAPI).
+// CNPJ com conferência dos dígitos. Aceita o formato novo com letras (a partir de 2026).
+const limpaCnpj = v => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function cnpjValido(v) {
+  const c = limpaCnpj(v);
+  if (!/^[A-Z0-9]{12}\d{2}$/.test(c) || /^(.)\1{13}$/.test(c)) return false;
+  return [12, 13].every(n => {
+    let soma = 0;
+    for (let i = 0; i < n; i++) soma += (c.charCodeAt(i) - 48) * ((n - 1 - i) % 8 + 2);
+    return Number(c[n]) === (soma % 11 < 2 ? 0 : 11 - soma % 11);
+  });
+}
+// Dados do cartão CNPJ (consulta pública BrasilAPI). Devolve null se não achar ou estiver sem internet.
+async function consultarCnpj(c) {
+  try {
+    const r = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${c}`);
+    if (!r.ok) return null;
+    const j = await r.json();
+    return {forn:j.razao_social, endereco:[j.logradouro, j.numero, j.bairro].filter(Boolean).join(', '),
+      local:[j.municipio, j.uf].filter(Boolean).join('/'), fone:j.ddd_telefone_1, email:j.email};
+  } catch { return null; }
+}
 async function completarCnpj(form, salvos) {
-  const n = digitos(form.cnpj.value);
-  if (n.length !== 14) return;
-  let f = salvos.find(x => x && digitos(x.cnpj) === n);
-  if (!f) try {
-    const r = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${n}`);
-    if (r.ok) { const j = await r.json(); f = {forn:j.razao_social, local:[j.municipio, j.uf].filter(Boolean).join('/'), fone:j.ddd_telefone_1}; }
-  } catch { /* sem internet: preenche à mão */ }
+  const c = limpaCnpj(form.cnpj.value);
+  if (c.length !== 14) return;
+  const f = salvos.find(x => x && limpaCnpj(x.cnpj) === c) || await consultarCnpj(c);
   if (f) for (const k of ['forn','local','fone','vendedor']) if (form[k] && f[k]) form[k].value = f[k];
 }
+const CADASTRO = ['cnpj','forn','endereco','local','fone','email','vendedor'];
+const cadastros = () => { try { return JSON.parse(localStorage.getItem('ccFornecedores')) || {}; } catch { return {}; } };
+// Três passos: CNPJ → cadastro (só na primeira vez) → proposta.
 function portal(dados) {
   let d, itens;
   try { d = decod(dados); itens = lerItens(d.it); } catch { document.querySelector('main').textContent = 'Este link de cotação está incompleto. Peça um novo.'; return; }
-  let eu = {};
-  try { eu = JSON.parse(localStorage.getItem('ccFornecedor')) || {}; } catch {}
-  const campo = (nome, rotulo, extra = '') => `<label>${rotulo}<input name="${nome}" value="${esc(eu[nome])}" ${extra}></label>`;
   $('header label').hidden = true;
   document.querySelector('main').innerHTML = `<h2>Enviar cotação${d.e ? ' para ' + esc(d.e) : ''}</h2>
-    <p class="guia">${esc(d.n)} · responder até ${br(String(d.ate || ''))}. Digite seu CNPJ: os dados do cartão CNPJ são preenchidos sozinhos.</p>
-    <form class="box" id="fPortal">
-      <div class="grid">${campo('cnpj', 'CNPJ', 'required inputmode="numeric"')}${campo('forn', 'Razão social', 'required')}${campo('local', 'Cidade/UF')}
-        ${campo('vendedor', 'Vendedor', 'required')}${campo('fone', 'Telefone', 'inputmode="tel" required')}
-        <label>Orçamento nº<input name="orcNum"></label><label>Condição de pagamento<input name="pagamento" required></label>
+    <p class="guia">${esc(d.n)} · responder até ${br(String(d.ate || ''))}</p>
+    <ul>${itens.map(it => `<li>${esc(it.qtd)} ${esc(it.unid)} × ${esc(it.desc)}</li>`).join('')}</ul>
+    <div id="passo"></div>`;
+  const passo = $('#passo');
+  const campo = (nome, rotulo, v, extra = '') => `<label>${rotulo}<input name="${nome}" value="${esc(v)}" ${extra}></label>`;
+
+  function pedirCnpj() {
+    passo.innerHTML = `<form class="box" id="fCnpj"><h3>1. Seu CNPJ</h3>
+      <label>CNPJ da sua empresa<input name="cnpj" required autocomplete="on" maxlength="18" placeholder="00.000.000/0000-00"></label>
+      <p id="aviso" role="alert"></p><button>Continuar</button></form>`;
+    $('#fCnpj').onsubmit = async e => {
+      e.preventDefault();
+      const c = limpaCnpj(e.target.cnpj.value);
+      if (!cnpjValido(c)) {
+        $('#aviso').textContent = c.length === 14 ? 'CNPJ inválido. Confira os números.' : `O CNPJ tem 14 caracteres; você digitou ${c.length}.`;
+        return;
+      }
+      const meu = cadastros()[c];
+      if (meu) return proposta(meu);
+      $('#aviso').textContent = 'Buscando os dados do CNPJ...';
+      cadastrar({cnpj:c, ...await consultarCnpj(c)});
+    };
+  }
+
+  function cadastrar(f) {
+    passo.innerHTML = `<form class="box" id="fCad"><h3>2. Cadastro da empresa</h3>
+      <p>${f.forn ? 'Confira os dados do cartão CNPJ e complete o que faltar.' : 'Não consegui buscar os dados sozinho. Preencha como está no cartão CNPJ.'} Só na primeira vez.</p>
+      <div class="grid">${campo('cnpj', 'CNPJ', f.cnpj, 'readonly')}${campo('forn', 'Razão social', f.forn, 'required')}${campo('endereco', 'Endereço', f.endereco)}
+        ${campo('local', 'Cidade/UF', f.local, 'required')}${campo('fone', 'Telefone', f.fone, 'inputmode="tel" required')}${campo('email', 'E-mail', f.email, 'type="email"')}
+        ${campo('vendedor', 'Seu nome (vendedor)', f.vendedor, 'required')}</div>
+      <div class="row"><button>Cadastrar e continuar</button><button type="button" id="voltar">Voltar</button></div></form>`;
+    $('#voltar').onclick = pedirCnpj;
+    $('#fCad').onsubmit = e => {
+      e.preventDefault();
+      const v = Object.fromEntries(new FormData(e.target));
+      try { localStorage.setItem('ccFornecedores', JSON.stringify({...cadastros(), [v.cnpj]:v})); } catch {}
+      proposta(v);
+    };
+  }
+
+  function proposta(eu) {
+    passo.innerHTML = `<div class="box"><b>✓ ${esc(eu.forn)}</b><br><small>CNPJ ${esc(eu.cnpj)} · ${esc(eu.local)} · ${esc(eu.vendedor)}</small>
+      <div class="row"><button type="button" id="alterar">Alterar cadastro</button><button type="button" id="outro">Outro CNPJ</button></div></div>
+      <form class="box" id="fPortal"><h3>3. Sua proposta</h3>
+      ${itens.map((it, i) => `<label>${esc(it.qtd)} ${esc(it.unid)} × ${esc(it.desc)}: preço unitário (R$)<input name="p${i}" type="number" step="0.01" min="0" inputmode="decimal"></label>`).join('')}
+      <div class="grid"><label>Orçamento nº<input name="orcNum"></label><label>Condição de pagamento<input name="pagamento" required></label>
         <label>Frete<select name="frete"><option>CIF</option><option>FOB</option></select></label>
         <label>Entrega em (dias)<input name="entrega" type="number" min="0" required></label></div>
-      ${itens.map((it, i) => `<div class="row"><span>${esc(it.qtd)} ${esc(it.unid)} × ${esc(it.desc)}</span><label>Preço unitário (R$)<input name="p${i}" type="number" step="0.01" min="0"></label></div>`).join('')}
-      <button>Gerar minha resposta</button>
-    </form><div id="pronto"></div>`;
-  const f = $('#fPortal');
-  f.cnpj.onchange = () => completarCnpj(f, [eu]);
-  f.onsubmit = e => {
-    e.preventDefault();
-    const v = Object.fromEntries(new FormData(f)), precos = itens.map((_, i) => Number(v[`p${i}`]) || 0);
-    if (digitos(v.cnpj).length !== 14) return alert('O CNPJ tem 14 números.');
-    if (!precos.some(x => x > 0)) return alert('Informe o preço de pelo menos um item.');
-    try { localStorage.setItem('ccFornecedor', JSON.stringify(Object.fromEntries(['cnpj','forn','local','vendedor','fone'].map(k => [k, v[k]])))); } catch {}
-    const link = `${SITE}#resposta=${cod({id:d.id, ...Object.fromEntries(['cnpj','forn','local','vendedor','fone','orcNum','pagamento','frete','entrega'].map(k => [k, v[k]])), precos})}`;
-    const texto = `Segue a cotação ${d.n} de ${v.forn}:\n${link}`;
-    $('#pronto').innerHTML = `<div class="box"><p><b>Pronto.</b> Agora envie a resposta ao comprador:</p><div class="row">
-      <a href="https://wa.me/?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a><button type="button" id="copiaResp">Copiar resposta</button></div></div>`;
-    $('#copiaResp').onclick = () => copiar(texto);
-    $('#pronto').scrollIntoView();
-  };
+      <button>Gerar minha resposta</button></form><div id="pronto"></div>`;
+    $('#alterar').onclick = () => cadastrar(eu);
+    $('#outro').onclick = pedirCnpj;
+    $('#fPortal').onsubmit = e => {
+      e.preventDefault();
+      const v = Object.fromEntries(new FormData(e.target)), precos = itens.map((_, i) => Number(v[`p${i}`]) || 0);
+      if (!precos.some(x => x > 0)) return alert('Informe o preço de pelo menos um item.');
+      const resposta = {id:d.id, ...Object.fromEntries(CADASTRO.map(k => [k, eu[k]])), orcNum:v.orcNum, pagamento:v.pagamento, frete:v.frete, entrega:v.entrega, precos};
+      const texto = `Segue a cotação ${d.n} de ${eu.forn}:\n${SITE}#resposta=${cod(resposta)}`;
+      $('#pronto').innerHTML = `<div class="box"><p><b>Pronto.</b> Agora envie a resposta ao comprador:</p><div class="row">
+        <a href="https://wa.me/?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a><button type="button" id="copiaResp">Copiar resposta</button></div></div>`;
+      $('#copiaResp').onclick = () => copiar(texto);
+      $('#pronto').scrollIntoView();
+    };
+  }
+  pedirCnpj();
 }
 
 function eventos() {
@@ -902,6 +957,7 @@ function teste() {
   const pr = propostaDaResposta({forn:' X ', precos:['4.5', -1], frete:'<b>', entrega:'abc'}, {itens:'2; m; a\n1; un; b'});
   ok(pr.forn === 'X' && pr.precos.join() === '4.5,0' && pr.frete === 'CIF' && pr.entrega === '0', 'resposta do fornecedor');
   ok(situacao({status:'revisao'}) === 'Revisão', 'revisão');
+  ok(cnpjValido('00.000.000/0001-91') && cnpjValido('12.ABC.345/01DE-35') && !cnpjValido('3630697400145') && !cnpjValido('00000000000192'), 'cnpj');
   ok(esc('<img>') === '&#60;img&#62;', 'escape');
 }
 
