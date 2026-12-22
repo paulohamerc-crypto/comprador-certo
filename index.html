@@ -44,8 +44,9 @@ summary{cursor:pointer}
 .tag{display:inline-block;font-size:.75rem;font-weight:600;background:#eef1f6;border-radius:99px;padding:2px 10px;white-space:nowrap}
 .ruim{background:#fde3e0;color:#a5211a}
 /* uma cor por situação, igual em todas as abas */
-[data-cor="Aprovação"]{--bg:#ffefb8;--fg:#7a5200}
+[data-cor="Aprovação"]{--bg:#f6e3cc;--fg:#6d4417}
 [data-cor="Aprovado"]{--bg:#dff3e4;--fg:#17662f}
+[data-cor="Vence em breve"]{--bg:#fff3a3;--fg:#6b5900}
 [data-cor="Transporte"]{--bg:#dbeafe;--fg:#1b4c9c}
 [data-cor="Entrega hoje"]{--bg:#ffdfbf;--fg:#94430a}
 [data-cor="Atrasado"]{--bg:#fdd9d6;--fg:#a5211a}
@@ -187,7 +188,7 @@ small{color:var(--cinza)}
     <button>Enviar para aprovação</button>
   </form>
 </details>
-<p class="row"><span class="tag" data-cor="Aprovação">não aprovado</span><span class="tag" data-cor="Transporte">a entregar</span><span class="tag" data-cor="Entrega hoje">entrega hoje</span><span class="tag" data-cor="Atrasado">atrasado</span><span class="tag" data-cor="Entregue">entregue</span><span class="tag" data-cor="Produção">produção / conserto</span><span class="tag" data-cor="Cancelado">cancelado</span></p>
+<p class="row"><span class="tag" data-cor="Aprovação">não aprovado</span><span class="tag" data-cor="Transporte">no prazo, a caminho</span><span class="tag" data-cor="Vence em breve">vence em até 3 dias</span><span class="tag" data-cor="Entrega hoje">entrega hoje</span><span class="tag" data-cor="Atrasado">atrasado</span><span class="tag" data-cor="Entregue">entregue</span><span class="tag" data-cor="Produção">produção / conserto</span><span class="tag" data-cor="Cancelado">cancelado</span></p>
 <div id="filtroAtivo"></div>
 <div id="pedidos"></div>
 </section>
@@ -392,7 +393,8 @@ function situacao(p, dia = hoje()) {
   if (p.status === 'aprovacao') return 'Aprovação';
   if (p.recebido) return 'Entregue';
   if (p.fase) return p.fase;
-  return p.prazo === dia ? 'Entrega hoje' : p.prazo < dia ? 'Atrasado' : 'Transporte';
+  if (p.prazo <= dia) return p.prazo === dia ? 'Entrega hoje' : 'Atrasado';
+  return dias(dia, p.prazo) <= 3 ? 'Vence em breve' : 'Transporte';
 }
 function resumo(pedidos, chave) {
   const m = {};
@@ -407,10 +409,10 @@ function resumo(pedidos, chave) {
 }
 let filtroSit = '';
 // Ordem das cores: o que pede ação vem no topo; entregue e cancelado vão para o fim (mais novos primeiro).
-const ORDEM = ['Aprovação','Atrasado','Entrega hoje','Transporte','Produção','Conserto','Entregue','Cancelado'];
+const ORDEM = ['Aprovação','Atrasado','Entrega hoje','Vence em breve','Transporte','Produção','Conserto','Entregue','Cancelado'];
 function porSituacao(a, b) {
   const x = ORDEM.indexOf(situacao(a)), y = ORDEM.indexOf(situacao(b));
-  return x - y || (x >= 6 ? b.prazo.localeCompare(a.prazo) : a.prazo.localeCompare(b.prazo));
+  return x - y || (x >= ORDEM.indexOf('Entregue') ? b.prazo.localeCompare(a.prazo) : a.prazo.localeCompare(b.prazo));
 }
 function desenharFollow() {
   const q = $('#busca').value.trim().toLowerCase();
@@ -452,7 +454,7 @@ function cartaoPedido(p, abertos) {
   const tags = [];
   if (p.status === 'aprovacao') tags.push(tag('Aprovação', 'não aprovado · esperando gestor'));
   else if (p.status === 'recusado') tags.push(tag('Atrasado', 'recusado pelo gestor'));
-  else tags.push(tag('Aprovado', '✓ aprovado'), tag(sit, sit === 'Transporte' ? 'a entregar' : sit.toLowerCase()),
+  else tags.push(tag('Aprovado', '✓ aprovado'), tag(sit, sit === 'Transporte' ? 'no prazo, a caminho' : sit.toLowerCase()),
     nfs.length ? tag('Aprovado', `NF ${nfs.map(n => n.num).join(', ')}`) : tag('', 'sem nota'));
   if (atraso) tags.push(`<span class="tag ruim">${atraso} dia(s) atrasado</span>`);
   if (nfs.length && Math.abs(dif) >= 0.01)
@@ -716,7 +718,7 @@ function teste() {
   const hist = [{id:'x', itens:'10; Cabo', fechado:'ACME', fechadoEm:'2026-12-01', propostas:[{forn:'ACME', precos:[7]}]}];
   ok(ultimaCompra('cabo', hist, 'y').preco === 7 && ultimaCompra('cabo', hist, 'x') === null, 'última compra');
   const q = {status:'aprovado', recebido:'', fase:'', prazo:'2026-12-10', valor:10, forn:'ACME'};
-  ok(situacao(q, '2026-12-11') === 'Atrasado' && situacao(q, '2026-12-10') === 'Entrega hoje' && situacao(q, '2026-12-09') === 'Transporte', 'status pela data');
+  ok(situacao(q, '2026-12-11') === 'Atrasado' && situacao(q, '2026-12-10') === 'Entrega hoje' && situacao(q, '2026-12-08') === 'Vence em breve' && situacao(q, '2026-12-01') === 'Transporte', 'status pela data');
   ok(situacao({...q, fase:'Produção'}, '2026-12-11') === 'Produção' && situacao({...q, recebido:'2026-12-09'}) === 'Entregue', 'fase e entrega');
   ok(resumo([q, {...q, fase:'Cancelado'}], x => x.forn)[0].valor === 10, 'cancelado fora do total');
   ok(esc('<img>') === '&#60;img&#62;', 'escape');
