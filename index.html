@@ -47,6 +47,7 @@ summary{cursor:pointer}
 [data-cor="Aprovação"]{--bg:#f6e3cc;--fg:#6d4417}
 [data-cor="Aprovado"]{--bg:#dff3e4;--fg:#17662f}
 [data-cor="Orçamento"]{--bg:#d6f0f0;--fg:#0d5c63}
+[data-cor="Revisão"]{--bg:#fbd9ee;--fg:#93226b}
 [data-cor="Vence em breve"]{--bg:#fff3a3;--fg:#6b5900}
 [data-cor="Transporte"]{--bg:#dbeafe;--fg:#1b4c9c}
 [data-cor="Entrega hoje"]{--bg:#ffdfbf;--fg:#94430a}
@@ -151,7 +152,7 @@ small{color:var(--cinza)}
 
 <section data-aba="cot" hidden>
 <h2>2. Mapa de cotação</h2>
-<p class="guia">Junte aqui as respostas dos fornecedores, compare no mapa e feche com um. Depois clique em "Gerar pedido".</p>
+<p class="guia">As respostas dos fornecedores entram aqui. O mínimo são 3. Quem escolhe o vencedor é você, olhando preço, frete, prazo e pagamento. Escolhido, o pedido vai para aprovação.</p>
 <details id="novaCot">
   <summary><b>+ Cotação avulsa (sem requisição)</b></summary>
   <form class="grid" id="fCot">
@@ -170,7 +171,11 @@ small{color:var(--cinza)}
     <button>Criar cotação</button>
   </form>
 </details>
-<div id="cotacoes"></div>
+<div class="grid2">
+  <label>Mostrar<select id="fMapa"><option value="">Todos os mapas</option><option value="aberto">Em aberto</option><option value="faltando">Faltando cotação</option><option value="fim">Finalizados</option></select></label>
+  <label>Chegou resposta do fornecedor? Cole aqui<input id="colar" placeholder="cole a mensagem com o link"></label>
+</div>
+<p id="qtdMapa" aria-live="polite"></p>
 <div id="cotacoes"></div>
 </section>
 
@@ -198,7 +203,7 @@ small{color:var(--cinza)}
 </details>
 <input id="buscaPed" type="search" placeholder="Buscar por número, fornecedor ou produto" aria-label="Buscar na lista de pedidos">
 <div class="grid2">
-  <label>Aprovação<select id="fApr"><option value="">Todos</option><option value="aprovacao">Não aprovados (esperando o gestor)</option><option value="aprovado">Aprovados</option><option value="recusado">Recusados</option></select></label>
+  <label>Aprovação<select id="fApr"><option value="">Todos</option><option value="aprovacao">Não aprovados (esperando o gestor)</option><option value="revisao">Em revisão</option><option value="aprovado">Aprovados</option><option value="recusado">Recusados</option></select></label>
   <label>Entrega<select id="fEnt"><option value="">Todas</option><option>Orçamento</option><option>Atrasado</option><option>Entrega hoje</option><option>Vence em breve</option><option>Transporte</option><option>Produção</option><option>Conserto</option><option>Entregue</option><option>Cancelado</option></select></label>
 </div>
 <p id="qtdPed" aria-live="polite"></p>
@@ -208,7 +213,7 @@ small{color:var(--cinza)}
 
 <section data-aba="follow" hidden>
 <h2>4. Follow-up</h2>
-<p class="guia">Acompanhe a entrega. O status muda sozinho pela data. Chegou? Marque "Entregue".</p>
+<p class="guia">Só pedidos aprovados chegam aqui. O status muda sozinho pela data. Chegou? Marque "Entregue".</p>
 <input id="busca" type="search" placeholder="Buscar por pedido, fornecedor, produto ou solicitante" aria-label="Buscar pedido">
 <div class="row" id="chips"></div>
 <div id="follow"></div>
@@ -302,7 +307,7 @@ function mapaHTML(c, tela) {
   const din = v => v > 0 ? rs(v) : '-';
   const porForn = (rotulo, f, classe = '') => `<tr><th colspan="6">${rotulo}</th>${P.map((pr, k) => `<td colspan="4" class="${classe}">${f(pr, k)}</td>`).join('')}</tr>`;
   const botoes = (pr, k) => !tela ? '' : `<br><button data-a="editar" data-i="${k}">Editar</button> ${c.fechado === pr.forn
-    ? '<span class="tag">✓ fechado</span>' : `<button data-a="fechar" data-i="${k}">Fechar com este</button>`}`;
+    ? '<span class="tag">✓ fechado</span>' : `<button data-a="fechar" data-i="${k}">Escolher como vencedor</button>`}`;
   const comprado = P.findIndex(pr => pr.forn === c.fechado);
   return `<div class="mapa"><table>
     <tr><th colspan="${6 + 4 * P.length}" class="titulo">MAPA DE COTAÇÃO${c.empresa ? ' · ' + esc(c.empresa) : ''}</th></tr>
@@ -325,8 +330,9 @@ function mapaHTML(c, tela) {
     ${porForn('Valor fechado com fornecedor', (pr, k) => c.fechado === pr.forn ? `<b>${rs(tot[k].total)}</b>` : '-')}
     ${porForn('Desconto', (pr, k) => tot[k].desconto ? (tot[k].desconto * 100).toFixed(1).replace('.', ',') + '%' : '-')}
     <tr><th colspan="6">Valor total da compra</th><td colspan="${4 * P.length}"><b>${comprado < 0 ? 'nenhum fornecedor fechado' : rs(tot[comprado].total)}</b></td></tr>
-    ${porForn('Tipo de frete', pr => esc(pr.frete))}
+    ${porForn('Tipo de frete', pr => pr.frete === 'FOB' ? '<b>FOB</b> · frete por nossa conta, não está no total' : esc(pr.frete))}
     ${porForn('Prazo de entrega', pr => pr.entrega ? esc(pr.entrega) + ' dias' : '-')}
+    ${c.motivo ? `<tr><th colspan="6">Justificativa da escolha</th><td colspan="${4 * P.length}">${esc(c.motivo)}</td></tr>` : ''}
     <tr class="assina"><th colspan="6">Comprador: ${esc(c.comprador)}</th><th colspan="${4 * P.length}">Aprovador: ${esc(c.aprovador)}</th></tr>
   </table></div>`;
 }
@@ -335,7 +341,7 @@ function cartaoCotacao(c, abertos) {
   const itens = lerItens(c.itens);
   const campo = (nome, rotulo, extra = '') => `<label>${rotulo}<input name="${nome}" ${extra}></label>`;
   return `<details data-id="${esc(c.id)}" ${abertos.has(c.id) ? 'open' : ''}>
-    <summary><b>${esc(c.titulo)}</b> <span class="tag">${esc(c.tipo)}</span> <span class="tag">${c.propostas.length} proposta(s)</span> ${c.fechado ? `<span class="tag" data-cor="cotação fechada">fechado: ${esc(c.fechado)}</span>` : ''} até ${br(c.ate)}</summary>
+    <summary><b>${esc(c.titulo)}</b> <span class="tag">${esc(c.tipo)}</span> <span class="tag" data-cor="${c.fechado ? 'cotação fechada' : 'recebendo propostas'}">${c.fechado ? 'finalizado' : 'em aberto'}</span> ${qtdTag(c.propostas.length)} ${c.fechado ? `<span class="tag">vencedor: ${esc(c.fechado)}</span>` : ''} até ${br(c.ate)}</summary>
     ${c.propostas.length ? mapaHTML(c, true) : '<p>Anote a primeira proposta para montar o mapa.</p>'}
     <form class="box fProp">
       <b>Proposta de fornecedor</b>
@@ -351,7 +357,7 @@ function cartaoCotacao(c, abertos) {
         <label>Vlr negociado<input name="n${i}" type="number" step="0.01" min="0"></label></div>`).join('')}
       <button>Salvar proposta</button>
     </form>
-    <div class="row">${c.fechado ? '<button data-a="pedido">Gerar pedido</button>' : ''}<button data-a="pdf">Gerar PDF para o fornecedor</button>${c.propostas.length ? '<button data-a="mapa">Imprimir mapa</button>' : ''}<button data-a="excluir">Excluir</button></div>
+    <div class="row"><button data-a="pdf">Gerar PDF para o fornecedor</button>${c.propostas.length ? '<button data-a="mapa">Imprimir mapa</button>' : ''}<button data-a="excluir">Excluir</button></div>
   </details>`;
 }
 
@@ -373,12 +379,13 @@ function mostrar(aba) {
   for (const s of document.querySelectorAll('[data-aba]')) s.hidden = s.dataset.aba !== aba;
   for (const b of document.querySelectorAll('[data-ir]')) b.setAttribute('aria-current', b.dataset.ir === aba ? 'step' : 'false');
 }
-// Leva os dados de uma etapa para o formulário da próxima.
-function preencher(aba, form, detalhe, dados) {
-  mostrar(aba); form.reset(); detalhe.open = true;
-  for (const [k, v] of Object.entries(dados)) if (form[k]) form[k].value = v ?? '';
-  detalhe.scrollIntoView();
+function abrirNaTela(aba, lista, id) {
+  mostrar(aba);
+  const d = [...document.querySelectorAll(lista + ' details')].find(x => x.dataset.id === id);
+  if (d) { d.open = true; d.scrollIntoView(); }
 }
+const MINIMO = 3;
+const qtdTag = n => `<span class="tag" data-cor="${n >= MINIMO ? 'cotação fechada' : 'falta enviar'}">${n} de ${MINIMO} cotações${n < MINIMO ? ` · faltam ${MINIMO - n}` : ''}</span>`;
 function situacaoReq(r) {
   const p = db.pedidos.find(x => x.requisicao === r.num && x.status !== 'recusado');
   if (p) return situacao(p);
@@ -408,6 +415,7 @@ function salvar() {
 function situacao(p, dia = hoje()) {
   if (p.status === 'recusado' || p.fase === 'Cancelado') return 'Cancelado';
   if (p.status === 'aprovacao') return 'Aprovação';
+  if (p.status === 'revisao') return 'Revisão';
   if (p.recebido) return 'Entregue';
   if (p.fase) return p.fase;
   if (p.prazo <= dia) return p.prazo === dia ? 'Entrega hoje' : 'Atrasado';
@@ -426,7 +434,7 @@ function resumo(pedidos, chave) {
 }
 let filtroSit = '';
 // Ordem das cores: o que pede ação vem no topo; entregue e cancelado vão para o fim (mais novos primeiro).
-const ORDEM = ['Orçamento','Aprovação','Atrasado','Entrega hoje','Vence em breve','Transporte','Produção','Conserto','Entregue','Cancelado'];
+const ORDEM = ['Orçamento','Aprovação','Revisão','Atrasado','Entrega hoje','Vence em breve','Transporte','Produção','Conserto','Entregue','Cancelado'];
 function porSituacao(a, b) {
   const x = ORDEM.indexOf(situacao(a)), y = ORDEM.indexOf(situacao(b));
   return x - y || (x >= ORDEM.indexOf('Entregue') ? b.prazo.localeCompare(a.prazo) : a.prazo.localeCompare(b.prazo));
@@ -444,14 +452,15 @@ function porColuna(a, b) {
 function desenharFollow() {
   const q = $('#busca').value.trim().toLowerCase();
   const conta = {};
-  for (const p of db.pedidos) conta[situacao(p)] = (conta[situacao(p)] || 0) + 1;
-  $('#chips').innerHTML = [['', 'Todos', db.pedidos.length], ...Object.entries(conta).sort(([a], [b]) => ORDEM.indexOf(a) - ORDEM.indexOf(b)).map(([k, n]) => [k, k, n])].map(([k, nome, n]) =>
+  const aprovados = db.pedidos.filter(p => p.status === 'aprovado');
+  for (const p of aprovados) conta[situacao(p)] = (conta[situacao(p)] || 0) + 1;
+  $('#chips').innerHTML = [['', 'Todos', aprovados.length], ...Object.entries(conta).sort(([a], [b]) => ORDEM.indexOf(a) - ORDEM.indexOf(b)).map(([k, n]) => [k, k, n])].map(([k, nome, n]) =>
     `<button data-sit="${esc(k)}" data-cor="${esc(k)}" aria-pressed="${filtroSit === k}">${esc(nome)} (${n})</button>`).join('');
 
-  const linhas = db.pedidos
+  const linhas = aprovados
     .filter(p => (!filtroSit || situacao(p) === filtroSit) && `${p.num} ${p.forn} ${p.itens} ${p.solicitante || ''}`.toLowerCase().includes(q))
     .sort(porColuna);
-  const caixaStatus = `<select id="fSit" aria-label="Mostrar só o status"><option value="">Ver todos</option>${ORDEM.map(o => `<option value="${o}" ${filtroSit === o ? 'selected' : ''}>${o} (${conta[o] || 0})</option>`).join('')}</select>`;
+  const caixaStatus = `<select id="fSit" aria-label="Mostrar só o status"><option value="">Ver todos</option>${ORDEM.filter(o => !['Aprovação','Revisão'].includes(o)).map(o => `<option value="${o}" ${filtroSit === o ? 'selected' : ''}>${o} (${conta[o] || 0})</option>`).join('')}</select>`;
   const cel = (rotulo, v) => `<td data-r="${rotulo}">${v}</td>`;
   $('#follow').innerHTML = db.pedidos.length ? `<div class="fu"><table><thead><tr>${COLUNAS.map(([t], i) => `<th aria-sort="${ordCol === i ? (ordDir < 0 ? 'descending' : 'ascending') : 'none'}"><button data-col="${i}">${t} ${ordCol === i ? (ordDir < 0 ? '▼' : '▲') : '↕'}</button>${t === 'Status' ? caixaStatus : ''}</th>`).join('')}</tr></thead><tbody>${linhas.map(p => {
     const sit = situacao(p);
@@ -481,6 +490,7 @@ function cartaoPedido(p, abertos) {
   const sit = situacao(p), tag = (cor, texto) => `<span class="tag" data-cor="${cor}">${esc(texto)}</span>`;
   const tags = [];
   if (p.status === 'aprovacao') tags.push(tag('Aprovação', 'não aprovado · esperando gestor'));
+  else if (p.status === 'revisao') tags.push(tag('Revisão', 'em revisão'));
   else if (p.status === 'recusado') tags.push(tag('Atrasado', 'recusado pelo gestor'));
   else if (sit === 'Orçamento') tags.push(tag(sit, 'orçamento'));
   else tags.push(tag('Aprovado', '✓ aprovado'), tag(sit, sit === 'Transporte' ? 'no prazo, a caminho' : sit.toLowerCase()),
@@ -493,8 +503,9 @@ function cartaoPedido(p, abertos) {
   const msg = encodeURIComponent(`Olá! Sobre o pedido ${p.num}, com entrega para ${br(p.prazo)}: pode confirmar a previsão?`);
   const acoes = [];
   if (p.status === 'aprovacao') acoes.push($('#papel').value === 'Gestor'
-    ? '<button data-a="aprovar">Aprovar</button><button data-a="recusar">Recusar</button>'
+    ? '<button data-a="aprovar">Aprovar</button><button data-a="revisar">Pedir revisão</button><button data-a="recusar">Recusar</button>'
     : '<em>Aguardando o gestor.</em>');
+  if (p.status === 'revisao') acoes.push(`<p><b>Revisar:</b> ${esc(p.revisao)}</p>`, '<button data-a="reenviar">Reenviar para aprovação</button>');
   if (aberto(p)) acoes.push(`<label>Chegou em<input type="date" class="chegou" value="${hoje()}" max="${hoje()}"></label><button data-a="receber">Recebi</button>`);
   if (p.recebido) acoes.push('<button data-a="desfazer">Desfazer recebimento</button>');
   acoes.push('<button data-a="pdf">PDF do pedido</button>', '<button data-a="excluir">Excluir</button>');
@@ -503,6 +514,7 @@ function cartaoPedido(p, abertos) {
     <summary><b>${esc(p.num)}</b> · ${esc(p.forn)} · ${rs(p.valor)} ${tags.join(' ')}</summary>
     <p>Entrega prometida: ${br(p.prazo)}${p.aprovado ? ` · Aprovado: ${br(p.aprovado)}` : ''}${p.recebido ? ` · Chegou: ${br(p.recebido)} (${dias(p.aprovado, p.recebido)} dias)` : ''}</p>
     <p style="white-space:pre-wrap">${esc(p.itens)}</p>
+    ${p.motivo ? `<p><b>Por que este fornecedor:</b> ${esc(p.motivo)}</p>` : ''}
     ${nfs.map(n => `<p>NF ${esc(n.num)} · ${rs(n.valor)}<br><small>${n.itens.map(esc).join('<br>')}</small></p>`).join('')}
     ${p.status === 'aprovado' ? `<div class="box"><b>Follow-up</b>
       ${p.log.map(l => `<div>${br(l.d)}: ${esc(l.t)}</div>`).join('')}
@@ -519,8 +531,8 @@ function cartaoPedido(p, abertos) {
 function desenhar() {
   $('#requisicoes').innerHTML = (db.requisicoes ??= []).map(r => `<div class="box row" data-id="${esc(r.id)}" data-cor="${situacaoReq(r)}">
       <span><b>${esc(r.num)}</b>${r.os ? ` · OS ${esc(r.os)}` : ''}${r.urgencia && r.urgencia !== 'Normal' ? ` <span class="tag" data-cor="Atrasado">${esc(r.urgencia)}</span>` : ''} · ${esc(r.solicitante)} · responder até ${br(r.ate)}<br><small style="white-space:pre-wrap">${esc(r.itens)}</small></span>
-      <span class="tag" data-cor="${situacaoReq(r)}">${situacaoReq(r)}</span>${db.pedidos.filter(p => p.requisicao === r.num).map(p => `<small>pedido ${esc(p.num)} · entrega ${br(p.prazo)}</small>`).join('')}
-      ${db.pedidos.some(p => p.requisicao === r.num && p.status !== 'recusado') ? '' : '<button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp</button><button data-a="cotar">Lançar propostas</button>'}<button data-a="excluir">Excluir</button>
+      <span class="tag" data-cor="${situacaoReq(r)}">${situacaoReq(r)}</span>${qtdTag(db.cotacoes.find(c => c.requisicao === r.num)?.propostas.length || 0)}${db.pedidos.filter(p => p.requisicao === r.num).map(p => `<small>pedido ${esc(p.num)} · entrega ${br(p.prazo)}</small>`).join('')}
+      ${db.pedidos.some(p => p.requisicao === r.num && p.status !== 'recusado') ? '' : '<button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp com link</button><button data-a="link">Copiar link</button><button data-a="cotar">Lançar propostas</button>'}<button data-a="excluir">Excluir</button>
     </div>`).join('') || '<p>Nenhuma requisição ainda.</p>';
   $('#filtroAtivo').innerHTML = filtro ? `<p>Mostrando só: <b>${FILTROS[filtro][0]}</b> <button id="verTodos">Ver todos</button></p>` : '';
   const abertos = new Set([...document.querySelectorAll('#pedidos details[open]')].map(d => d.dataset.id));
@@ -548,7 +560,11 @@ function desenhar() {
     </div>`).join('') || '<p>Nenhuma nota ainda.</p>';
 
   const abertasCot = new Set([...document.querySelectorAll('#cotacoes details[open]')].map(d => d.dataset.id));
-  $('#cotacoes').innerHTML = (db.cotacoes ??= []).map(c => cartaoCotacao(c, abertasCot)).join('') || '<p>Nenhuma cotação ainda.</p>';
+  const fm = $('#fMapa').value;
+  const mapas = (db.cotacoes ??= []).filter(c => !fm || (fm === 'aberto' && !c.fechado) || (fm === 'fim' && c.fechado) || (fm === 'faltando' && !c.fechado && c.propostas.length < MINIMO))
+    .sort((a, b) => !!a.fechado - !!b.fechado);
+  $('#qtdMapa').textContent = `${mapas.length} de ${db.cotacoes.length} mapa(s)`;
+  $('#cotacoes').innerHTML = mapas.map(c => cartaoCotacao(c, abertasCot)).join('') || '<p>Nenhum mapa aqui.</p>';
 
   desenharFollow();
 
@@ -559,7 +575,92 @@ function desenhar() {
     : '<p>Aparece quando você marcar a primeira entrega como recebida.</p>';
 }
 
+// ---------- Portal do fornecedor: os dados viajam dentro do link, sem servidor ----------
+// ponytail: sem servidor, a resposta volta como link que o comprador abre ou cola. Com banco de dados ela cairia sozinha no mapa.
+const SITE = location.protocol === 'file:' ? 'https://paulohamerc-crypto.github.io/comprador-certo/' : location.origin + location.pathname;
+const cod = o => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const decod = t => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+const linkFornecedor = c => `${SITE}#cotar=${cod({id:c.id, e:c.empresa || '', n:c.requisicao || c.titulo, ate:c.ate, it:c.itens})}`;
+const copiar = t => navigator.clipboard.writeText(t).then(() => alert('Copiado.'), () => prompt('Copie o texto:', t));
+function cotacaoDe(r) {
+  let c = db.cotacoes.find(x => x.requisicao === r.num);
+  if (!c) db.cotacoes.push(c = {titulo:`${r.num} - ${r.aplicacao || r.solicitante}`, solicitante:r.solicitante, area:r.area, aplicacao:r.aplicacao,
+    requisicao:r.num, data:hoje(), ate:r.ate, itens:r.itens, tipo:'Direto', id:crypto.randomUUID(), propostas:[]});
+  return c;
+}
+// O que vem no link é de fora: só entram texto curto e número, e só no mapa que já existe aqui.
+function propostaDaResposta(d, c) {
+  const t = v => String(v ?? '').slice(0, 120);
+  const itens = lerItens(c.itens);
+  return {forn:t(d.forn).trim(), cnpj:t(d.cnpj), local:t(d.local), vendedor:t(d.vendedor), fone:t(d.fone), orcNum:t(d.orcNum), pagamento:t(d.pagamento),
+    icms:'', ipi:'', frete:d.frete === 'FOB' ? 'FOB' : 'CIF', entrega:String(Math.max(0, parseInt(d.entrega) || 0)),
+    precos:itens.map((_, i) => Math.max(0, Number(d.precos?.[i]) || 0)), neg:itens.map(() => 0)};
+}
+function receberResposta(texto) {
+  const m = /#resposta=([\w-]+)/.exec(texto);
+  let d, c;
+  try { d = decod(m[1]); c = db.cotacoes.find(x => x.id === d.id); } catch { return alert('Não achei uma resposta de fornecedor nesse texto.'); }
+  if (!c) return alert('O mapa dessa resposta não está neste navegador. Abra o sistema onde a cotação foi criada e cole lá.');
+  if (c.fechado) return alert('Esse mapa já foi finalizado.');
+  const pr = propostaDaResposta(d, c);
+  if (!pr.forn) return alert('A resposta veio sem o nome do fornecedor.');
+  if (!confirm(`Colocar a proposta de ${pr.forn} (${rs(totalProposta(lerItens(c.itens), pr).total)}) no mapa "${c.titulo}"?`)) return;
+  const k = c.propostas.findIndex(x => x.forn.toLowerCase() === pr.forn.toLowerCase());
+  if (k < 0) c.propostas.push(pr); else c.propostas[k] = pr;
+  $('#fMapa').value = ''; salvar(); abrirNaTela('cot', '#cotacoes', c.id);
+}
+// CNPJ: primeiro o que já está salvo; senão, consulta pública do cartão CNPJ (BrasilAPI).
+async function completarCnpj(form, salvos) {
+  const n = digitos(form.cnpj.value);
+  if (n.length !== 14) return;
+  let f = salvos.find(x => x && digitos(x.cnpj) === n);
+  if (!f) try {
+    const r = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${n}`);
+    if (r.ok) { const j = await r.json(); f = {forn:j.razao_social, local:[j.municipio, j.uf].filter(Boolean).join('/'), fone:j.ddd_telefone_1}; }
+  } catch { /* sem internet: preenche à mão */ }
+  if (f) for (const k of ['forn','local','fone','vendedor']) if (form[k] && f[k]) form[k].value = f[k];
+}
+function portal(dados) {
+  let d, itens;
+  try { d = decod(dados); itens = lerItens(d.it); } catch { document.querySelector('main').textContent = 'Este link de cotação está incompleto. Peça um novo.'; return; }
+  let eu = {};
+  try { eu = JSON.parse(localStorage.getItem('ccFornecedor')) || {}; } catch {}
+  const campo = (nome, rotulo, extra = '') => `<label>${rotulo}<input name="${nome}" value="${esc(eu[nome])}" ${extra}></label>`;
+  $('header label').hidden = true;
+  document.querySelector('main').innerHTML = `<h2>Enviar cotação${d.e ? ' para ' + esc(d.e) : ''}</h2>
+    <p class="guia">${esc(d.n)} · responder até ${br(String(d.ate || ''))}. Digite seu CNPJ: os dados do cartão CNPJ são preenchidos sozinhos.</p>
+    <form class="box" id="fPortal">
+      <div class="grid">${campo('cnpj', 'CNPJ', 'required inputmode="numeric"')}${campo('forn', 'Razão social', 'required')}${campo('local', 'Cidade/UF')}
+        ${campo('vendedor', 'Vendedor', 'required')}${campo('fone', 'Telefone', 'inputmode="tel" required')}
+        <label>Orçamento nº<input name="orcNum"></label><label>Condição de pagamento<input name="pagamento" required></label>
+        <label>Frete<select name="frete"><option>CIF</option><option>FOB</option></select></label>
+        <label>Entrega em (dias)<input name="entrega" type="number" min="0" required></label></div>
+      ${itens.map((it, i) => `<div class="row"><span>${esc(it.qtd)} ${esc(it.unid)} × ${esc(it.desc)}</span><label>Preço unitário (R$)<input name="p${i}" type="number" step="0.01" min="0"></label></div>`).join('')}
+      <button>Gerar minha resposta</button>
+    </form><div id="pronto"></div>`;
+  const f = $('#fPortal');
+  f.cnpj.onchange = () => completarCnpj(f, [eu]);
+  f.onsubmit = e => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f)), precos = itens.map((_, i) => Number(v[`p${i}`]) || 0);
+    if (digitos(v.cnpj).length !== 14) return alert('O CNPJ tem 14 números.');
+    if (!precos.some(x => x > 0)) return alert('Informe o preço de pelo menos um item.');
+    try { localStorage.setItem('ccFornecedor', JSON.stringify(Object.fromEntries(['cnpj','forn','local','vendedor','fone'].map(k => [k, v[k]])))); } catch {}
+    const link = `${SITE}#resposta=${cod({id:d.id, ...Object.fromEntries(['cnpj','forn','local','vendedor','fone','orcNum','pagamento','frete','entrega'].map(k => [k, v[k]])), precos})}`;
+    const texto = `Segue a cotação ${d.n} de ${v.forn}:\n${link}`;
+    $('#pronto').innerHTML = `<div class="box"><p><b>Pronto.</b> Agora envie a resposta ao comprador:</p><div class="row">
+      <a href="https://wa.me/?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a><button type="button" id="copiaResp">Copiar resposta</button></div></div>`;
+    $('#copiaResp').onclick = () => copiar(texto);
+    $('#pronto').scrollIntoView();
+  };
+}
+
 function eventos() {
+  $('#fMapa').onchange = desenhar;
+  $('#colar').onchange = e => { if (e.target.value) receberResposta(e.target.value); e.target.value = ''; };
+  $('#cotacoes').onchange = e => {
+    if (e.target.name === 'cnpj') completarCnpj(e.target.form, db.cotacoes.flatMap(c => c.propostas));
+  };
   $('#abas').onclick = e => {
     const aba = e.target.dataset.ir;
     if (aba) mostrar(aba);
@@ -577,20 +678,19 @@ function eventos() {
     const a = e.target.dataset.a;
     if (!a) return;
     const r = db.requisicoes.find(x => x.id === e.target.closest('[data-id]').dataset.id);
-    if (a === 'pdf' || a === 'zap') {
-      r.enviado = hoje(); salvar();
-      const itens = lerItens(r.itens), ate = `Responder até ${br(r.ate)}. Informe preço unitário e prazo de entrega.`;
-      if (a === 'pdf') return imprimir(`Pedido de cotação ${r.num}`, ate, itens);
-      const texto = ['Olá! Pode me passar preço para:', ...itens.map(i => `- ${i.qtd} ${i.unid} ${i.desc}`), ate].join('\n');
-      return window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
-    }
     if (a === 'cotar') {
-      let c = db.cotacoes.find(x => x.requisicao === r.num);
-      if (!c) db.cotacoes.push(c = {titulo:`${r.num} - ${r.aplicacao || r.solicitante}`, solicitante:r.solicitante, area:r.area, aplicacao:r.aplicacao,
-        requisicao:r.num, data:hoje(), ate:r.ate, itens:r.itens, tipo:'Direto', id:crypto.randomUUID(), propostas:[]});
-      salvar(); mostrar('cot');
-      const d = [...document.querySelectorAll('#cotacoes details')].find(x => x.dataset.id === c.id);
-      d.open = true; return d.scrollIntoView();
+      const c = cotacaoDe(r);
+      salvar(); return abrirNaTela('cot', '#cotacoes', c.id);
+    }
+    if (a === 'pdf' || a === 'zap' || a === 'link') {
+      const c = cotacaoDe(r);
+      r.enviado = hoje(); salvar();
+      const itens = lerItens(r.itens), ate = `Responder até ${br(r.ate)}.`;
+      if (a === 'pdf') return imprimir(`Pedido de cotação ${r.num}`, `${ate} Informe preço unitário e prazo de entrega.`, itens);
+      const link = linkFornecedor(c);
+      if (a === 'link') return copiar(link);
+      const texto = ['Olá! Pode me passar preço para:', ...itens.map(i => `- ${i.qtd} ${i.unid} ${i.desc}`), ate, 'Responda por este link (ou mande o PDF aqui):', link].join('\n');
+      return window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
     }
     if (!confirm(`Excluir a requisição ${r.num}?`)) return;
     db.requisicoes = db.requisicoes.filter(x => x !== r);
@@ -650,6 +750,12 @@ function eventos() {
       return imprimir(`Pedido de compra ${p.num}`, `Fornecedor: ${p.forn} · Entrega até ${br(p.prazo)} · Total ${rs(p.valor)}`, lerItens(p.itens));
     }
     if (a === 'recusar') p.status = 'recusado';
+    if (a === 'revisar') {
+      const t = prompt('O que o comprador precisa revisar?')?.trim();
+      if (!t) return;
+      p.status = 'revisao'; p.revisao = t;
+    }
+    if (a === 'reenviar') p.status = 'aprovacao';
     if (a === 'receber') {
       const d = card.querySelector('.chegou').value;
       if (!d || d < p.aprovado || d > hoje()) return alert('A data de chegada precisa estar entre a aprovação e hoje.');
@@ -691,12 +797,6 @@ function eventos() {
     if (!a) return;
     const c = db.cotacoes.find(x => x.id === e.target.closest('details').dataset.id);
     if (a === 'pdf') return imprimir(`Pedido de cotação: ${c.titulo}`, `Responder até ${br(c.ate)}. Informe preço unitário e prazo de entrega.`, lerItens(c.itens));
-    if (a === 'pedido') {
-      const f = c.propostas.find(x => x.forn === c.fechado);
-      return preencher('pedido', $('#fPedido'), $('#novo'), {forn:f.forn, cnpj:f.cnpj, fone:f.fone, itens:c.itens,
-        valor:totalProposta(lerItens(c.itens), f).total.toFixed(2), data:hoje(), solicitante:c.solicitante, centro:c.area, aplicacao:c.aplicacao,
-        requisicao:c.requisicao, prazo:new Date(Date.now() + Number(f.entrega) * 864e5).toLocaleDateString('sv')});
-    }
     const pr = c.propostas[e.target.dataset.i];
     if (a === 'mapa') {
       $('#impressao').innerHTML = '<style>@page{size:A4 landscape;margin:0}</style>' + mapaHTML(c, false);
@@ -704,8 +804,25 @@ function eventos() {
     }
     if (a === 'fechar') {
       if (!totalProposta(lerItens(c.itens), pr).completa && !confirm('Essa proposta está com item sem preço. Fechar mesmo assim?')) return;
-      c.fechado = pr.forn; c.fechadoEm = hoje();
-      return salvar();
+      if (c.propostas.length < MINIMO && !confirm(`Só há ${c.propostas.length} cotação(ões); o mínimo são ${MINIMO}. Fechar assim mesmo?`)) return;
+      let p = db.pedidos.find(x => x.cotId === c.id);
+      if (p?.status === 'aprovado') return alert(`O pedido ${p.num} deste mapa já foi aprovado. Exclua o pedido antes de trocar o vencedor.`);
+      // O comprador decide; fora do menor preço, fica registrado o porquê para o gestor.
+      const itens = lerItens(c.itens), menor = Math.min(...c.propostas.map(x => totalProposta(itens, x)).filter(t => t.completa).map(t => t.total));
+      let motivo = '';
+      if (totalProposta(itens, pr).total > menor) {
+        motivo = prompt('Este não é o menor preço. Por que ele venceu? (frete, prazo, qualidade, pagamento...)')?.trim();
+        if (!motivo) return;
+      }
+      c.fechado = pr.forn; c.fechadoEm = hoje(); c.motivo = motivo;
+      const dados = {forn:pr.forn, cnpj:pr.cnpj || '', fone:pr.fone || '', itens:c.itens, valor:totalProposta(lerItens(c.itens), pr).total, data:hoje(),
+        solicitante:c.solicitante, centro:c.area, aplicacao:c.aplicacao, requisicao:c.requisicao, status:'aprovacao', aprovado:'', motivo,
+        prazo:new Date(Date.now() + (Number(pr.entrega) || 0) * 864e5).toLocaleDateString('sv')};
+      if (p) Object.assign(p, dados);
+      else db.pedidos.push(p = {...dados, id:crypto.randomUUID(), cotId:c.id, recebido:'', prox:'', log:[],
+        num:String(Math.max(0, ...db.pedidos.map(x => Number(digitos(x.num)) || 0)) + 1)});
+      filtro = ''; $('#fApr').value = $('#fEnt').value = $('#buscaPed').value = '';
+      salvar(); return abrirNaTela('pedido', '#pedidos', p.id);
     }
     if (a === 'editar') {
       const f = e.target.closest('details').querySelector('.fProp');
@@ -781,17 +898,24 @@ function teste() {
   const antes = db; db = {cotacoes:[], pedidos:[{...q, status:'aprovado', requisicao:'REQ-1', fase:'Conserto'}]};
   const andamento = situacaoReq({num:'REQ-1'}); db = antes;
   ok(andamento === 'Conserto', 'requisição acompanha o pedido');
+  ok(decod(cod({a:'Cabo 2,5 mm² ção'})).a === 'Cabo 2,5 mm² ção', 'link');
+  const pr = propostaDaResposta({forn:' X ', precos:['4.5', -1], frete:'<b>', entrega:'abc'}, {itens:'2; m; a\n1; un; b'});
+  ok(pr.forn === 'X' && pr.precos.join() === '4.5,0' && pr.frete === 'CIF' && pr.entrega === '0', 'resposta do fornecedor');
+  ok(situacao({status:'revisao'}) === 'Revisão', 'revisão');
   ok(esc('<img>') === '&#60;img&#62;', 'escape');
 }
 
 if (location.hash === '#teste') {
   try { teste(); document.body.textContent = 'TESTE OK'; }
   catch (e) { document.body.textContent = 'TESTE FALHOU: ' + e.message; }
+} else if (location.hash.startsWith('#cotar=')) {
+  portal(location.hash.slice(7));
 } else {
   try { db = JSON.parse(localStorage.getItem('compradorCerto')) || db; }
   catch { alert('Os dados salvos estão corrompidos. Restaure uma cópia de segurança.'); }
   eventos();
   mostrar('inicio'); desenhar();
+  if (location.hash.startsWith('#resposta=')) { const h = location.hash; history.replaceState(null, '', location.pathname); receberResposta(h); }
 }
 </script>
 </body>
