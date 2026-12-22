@@ -43,6 +43,26 @@ details,.box{background:#fff;border:1px solid var(--linha);border-radius:14px;pa
 summary{cursor:pointer}
 .tag{display:inline-block;font-size:.75rem;font-weight:600;background:#eef1f6;border-radius:99px;padding:2px 10px;white-space:nowrap}
 .ruim{background:#fde3e0;color:#a5211a}
+/* uma cor por situação, igual em todas as abas */
+[data-cor="Aprovação"]{--bg:#ffefb8;--fg:#7a5200}
+[data-cor="Aprovado"]{--bg:#dff3e4;--fg:#17662f}
+[data-cor="Transporte"]{--bg:#dbeafe;--fg:#1b4c9c}
+[data-cor="Entrega hoje"]{--bg:#ffdfbf;--fg:#94430a}
+[data-cor="Atrasado"]{--bg:#fdd9d6;--fg:#a5211a}
+[data-cor="Entregue"]{--bg:#c3ead0;--fg:#0f5c2b}
+[data-cor="Produção"]{--bg:#eadffb;--fg:#57299e}
+[data-cor="Conserto"]{--bg:#eadffb;--fg:#57299e}
+[data-cor="Cancelado"]{--bg:#e3e3e3;--fg:#555555}
+[data-cor="aguardando cotação"]{--bg:#ffefb8;--fg:#7a5200}
+[data-cor="em cotação"]{--bg:#dbeafe;--fg:#1b4c9c}
+[data-cor="cotação fechada"]{--bg:#c3ead0;--fg:#0f5c2b}
+.tag[data-cor]{background:var(--bg);color:var(--fg)}
+#chips button[data-cor]{background:var(--bg);color:var(--fg);border-color:var(--fg)}
+#chips button[data-cor][aria-pressed=true]{background:var(--fg);color:#fff}
+#pedidos details[data-cor],#requisicoes [data-cor].box{border-left:6px solid var(--fg)}
+.fu tr[data-cor] td:first-child{box-shadow:inset 5px 0 0 var(--fg)}
+@media screen and (max-width:700px){.fu tr[data-cor]{border-left:6px solid var(--fg)} .fu tr[data-cor] td:first-child{box-shadow:none}}
+
 table{border-collapse:collapse;width:100%;background:#fff} td,th{border-bottom:1px solid var(--linha);padding:8px;text-align:left}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center}
 a{color:var(--ouro-escuro);font-weight:700}
@@ -167,6 +187,7 @@ small{color:var(--cinza)}
     <button>Enviar para aprovação</button>
   </form>
 </details>
+<p class="row"><span class="tag" data-cor="Aprovação">não aprovado</span><span class="tag" data-cor="Transporte">a entregar</span><span class="tag" data-cor="Entrega hoje">entrega hoje</span><span class="tag" data-cor="Atrasado">atrasado</span><span class="tag" data-cor="Entregue">entregue</span><span class="tag" data-cor="Produção">produção / conserto</span><span class="tag" data-cor="Cancelado">cancelado</span></p>
 <div id="filtroAtivo"></div>
 <div id="pedidos"></div>
 </section>
@@ -300,7 +321,7 @@ function cartaoCotacao(c, abertos) {
   const itens = lerItens(c.itens);
   const campo = (nome, rotulo, extra = '') => `<label>${rotulo}<input name="${nome}" ${extra}></label>`;
   return `<details data-id="${esc(c.id)}" ${abertos.has(c.id) ? 'open' : ''}>
-    <summary><b>${esc(c.titulo)}</b> <span class="tag">${esc(c.tipo)}</span> <span class="tag">${c.propostas.length} proposta(s)</span> ${c.fechado ? `<span class="tag">fechado: ${esc(c.fechado)}</span>` : ''} até ${br(c.ate)}</summary>
+    <summary><b>${esc(c.titulo)}</b> <span class="tag">${esc(c.tipo)}</span> <span class="tag">${c.propostas.length} proposta(s)</span> ${c.fechado ? `<span class="tag" data-cor="cotação fechada">fechado: ${esc(c.fechado)}</span>` : ''} até ${br(c.ate)}</summary>
     ${c.propostas.length ? mapaHTML(c, true) : '<p>Anote a primeira proposta para montar o mapa.</p>'}
     <form class="box fProp">
       <b>Proposta de fornecedor</b>
@@ -385,25 +406,29 @@ function resumo(pedidos, chave) {
   return Object.values(m);
 }
 let filtroSit = '';
-// Pendentes primeiro (o mais atrasado no topo); entregues e cancelados vão para o fim.
-const fim = p => ['Entregue','Cancelado'].includes(situacao(p));
+// Ordem das cores: o que pede ação vem no topo; entregue e cancelado vão para o fim (mais novos primeiro).
+const ORDEM = ['Aprovação','Atrasado','Entrega hoje','Transporte','Produção','Conserto','Entregue','Cancelado'];
+function porSituacao(a, b) {
+  const x = ORDEM.indexOf(situacao(a)), y = ORDEM.indexOf(situacao(b));
+  return x - y || (x >= 6 ? b.prazo.localeCompare(a.prazo) : a.prazo.localeCompare(b.prazo));
+}
 function desenharFollow() {
   const q = $('#busca').value.trim().toLowerCase();
   const conta = {};
   for (const p of db.pedidos) conta[situacao(p)] = (conta[situacao(p)] || 0) + 1;
-  $('#chips').innerHTML = [['', 'Todos', db.pedidos.length], ...Object.entries(conta).map(([k, n]) => [k, k, n])].map(([k, nome, n]) =>
-    `<button data-sit="${esc(k)}" aria-pressed="${filtroSit === k}">${esc(nome)} (${n})</button>`).join('');
+  $('#chips').innerHTML = [['', 'Todos', db.pedidos.length], ...Object.entries(conta).sort(([a], [b]) => ORDEM.indexOf(a) - ORDEM.indexOf(b)).map(([k, n]) => [k, k, n])].map(([k, nome, n]) =>
+    `<button data-sit="${esc(k)}" data-cor="${esc(k)}" aria-pressed="${filtroSit === k}">${esc(nome)} (${n})</button>`).join('');
 
   const linhas = db.pedidos
     .filter(p => (!filtroSit || situacao(p) === filtroSit) && `${p.num} ${p.forn} ${p.itens} ${p.solicitante || ''}`.toLowerCase().includes(q))
-    .sort((a, b) => fim(a) - fim(b) || (fim(a) ? b.prazo.localeCompare(a.prazo) : a.prazo.localeCompare(b.prazo)));
+    .sort(porSituacao);
   const cel = (rotulo, v) => `<td data-r="${rotulo}">${v}</td>`;
   $('#follow').innerHTML = linhas.length ? `<div class="fu"><table><thead><tr>${['Data','Solicitante','Centro de custo','Produto ou serviço','Aplicação','Valor','Pedido','Fornecedor','Dt entrega','Status','Obs'].map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>${linhas.map(p => {
     const sit = situacao(p);
     const fases = ['Produção','Conserto','Transporte','Entregue','Cancelado'];
-    const status = p.status !== 'aprovado' ? `<span class="tag">${sit}</span>` : `<span class="tag ${sit === 'Atrasado' ? 'ruim' : ''}">${sit}</span>
+    const status = p.status !== 'aprovado' ? `<span class="tag" data-cor="${sit}">${sit}</span>` : `<span class="tag" data-cor="${sit}">${sit}</span>
       <select data-c="fase" aria-label="Mudar fase"><option value="">Automático pela data</option>${fases.map(f => `<option ${(p.recebido ? 'Entregue' : p.fase) === f ? 'selected' : ''}>${f}</option>`).join('')}</select>`;
-    return `<tr data-id="${esc(p.id)}">${cel('Data', br(p.data || p.aprovado))}${cel('Solicitante', esc(p.solicitante))}${cel('Centro de custo', esc(p.centro))}
+    return `<tr data-id="${esc(p.id)}" data-cor="${sit}">${cel('Data', br(p.data || p.aprovado))}${cel('Solicitante', esc(p.solicitante))}${cel('Centro de custo', esc(p.centro))}
       ${cel('Produto', esc(p.itens))}${cel('Aplicação', esc(p.aplicacao))}${cel('Valor', rs(p.valor))}${cel('Pedido', esc(p.num))}${cel('Fornecedor', esc(p.forn))}
       ${cel('Dt entrega', `<input type="date" data-c="prazo" value="${esc(p.prazo)}" aria-label="Data de entrega">`)}${cel('Status', status)}
       ${cel('Obs', `<input data-c="obs" value="${esc(p.obs)}" aria-label="Observação">`)}</tr>`;
@@ -423,10 +448,12 @@ function desenharFollow() {
 function cartaoPedido(p, abertos) {
   const nfs = notasDe(p), dif = nfs.reduce((s, n) => s + n.valor, 0) - p.valor;
   const atraso = aberto(p) && p.prazo < hoje() ? dias(p.prazo, hoje()) : 0;
-  const tags = [
-    situacao(p).toLowerCase(),
-    p.status === 'aprovado' ? (nfs.length ? `NF ${nfs.map(n => n.num).join(', ')}` : 'sem nota') : ''
-  ].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`);
+  const sit = situacao(p), tag = (cor, texto) => `<span class="tag" data-cor="${cor}">${esc(texto)}</span>`;
+  const tags = [];
+  if (p.status === 'aprovacao') tags.push(tag('Aprovação', 'não aprovado · esperando gestor'));
+  else if (p.status === 'recusado') tags.push(tag('Atrasado', 'recusado pelo gestor'));
+  else tags.push(tag('Aprovado', '✓ aprovado'), tag(sit, sit === 'Transporte' ? 'a entregar' : sit.toLowerCase()),
+    nfs.length ? tag('Aprovado', `NF ${nfs.map(n => n.num).join(', ')}`) : tag('', 'sem nota'));
   if (atraso) tags.push(`<span class="tag ruim">${atraso} dia(s) atrasado</span>`);
   if (nfs.length && Math.abs(dif) >= 0.01)
     tags.push(`<span class="tag ruim">${dif > 0 ? 'cobraram a mais' : 'falta faturar'} ${rs(Math.abs(dif))}</span>`);
@@ -441,7 +468,7 @@ function cartaoPedido(p, abertos) {
   if (p.recebido) acoes.push('<button data-a="desfazer">Desfazer recebimento</button>');
   acoes.push('<button data-a="pdf">PDF do pedido</button>', '<button data-a="excluir">Excluir</button>');
 
-  return `<details data-id="${esc(p.id)}" ${abertos.has(p.id) ? 'open' : ''}>
+  return `<details data-id="${esc(p.id)}" data-cor="${p.status === 'recusado' ? 'Atrasado' : sit}" ${abertos.has(p.id) ? 'open' : ''}>
     <summary><b>${esc(p.num)}</b> · ${esc(p.forn)} · ${rs(p.valor)} ${tags.join(' ')}</summary>
     <p>Entrega prometida: ${br(p.prazo)}${p.aprovado ? ` · Aprovado: ${br(p.aprovado)}` : ''}${p.recebido ? ` · Chegou: ${br(p.recebido)} (${dias(p.aprovado, p.recebido)} dias)` : ''}</p>
     <p style="white-space:pre-wrap">${esc(p.itens)}</p>
@@ -459,9 +486,9 @@ function cartaoPedido(p, abertos) {
 }
 
 function desenhar() {
-  $('#requisicoes').innerHTML = (db.requisicoes ??= []).map(r => `<div class="box row" data-id="${esc(r.id)}">
+  $('#requisicoes').innerHTML = (db.requisicoes ??= []).map(r => `<div class="box row" data-id="${esc(r.id)}" data-cor="${situacaoReq(r)}">
       <span><b>${esc(r.num)}</b> · ${esc(r.solicitante)} · precisa até ${br(r.ate)}<br><small style="white-space:pre-wrap">${esc(r.itens)}</small></span>
-      <span class="tag">${situacaoReq(r)}</span>
+      <span class="tag" data-cor="${situacaoReq(r)}">${situacaoReq(r)}</span>
       ${situacaoReq(r) === 'aguardando cotação' ? '<button data-a="cotar">Cotar</button>' : ''}<button data-a="excluir">Excluir</button>
     </div>`).join('') || '<p>Nenhuma requisição ainda.</p>';
   $('#filtroAtivo').innerHTML = filtro ? `<p>Mostrando só: <b>${FILTROS[filtro][0]}</b> <button id="verTodos">Ver todos</button></p>` : '';
@@ -474,7 +501,7 @@ function desenhar() {
   const q = $('#busca').value.trim().toLowerCase();
   const lista = db.pedidos
     .filter(p => (!filtro || FILTROS[filtro][1](p)) && `${p.num} ${p.forn}`.toLowerCase().includes(q))
-    .sort((a, b) => a.prazo.localeCompare(b.prazo));
+    .sort(porSituacao);
   $('#pedidos').innerHTML = lista.map(p => cartaoPedido(p, abertos)).join('') || '<p>Nenhum pedido aqui.</p>';
 
   const aprovados = db.pedidos.filter(p => p.status === 'aprovado');
