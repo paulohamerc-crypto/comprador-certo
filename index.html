@@ -218,7 +218,7 @@ details.filtro{position:relative;display:inline-block;margin:8px 8px 0 0;padding
 <input id="buscaPed" type="search" placeholder="Buscar por número, fornecedor ou produto" aria-label="Buscar na lista de pedidos">
 <details class="filtro" id="fGrupos"></details>
 <div class="grid2">
-  <details class="filtro" id="fEnt"></details>
+  
 </div>
 <p id="qtdPed" aria-live="polite"></p>
 <div id="filtroAtivo"></div>
@@ -425,7 +425,6 @@ function montarFiltros() {
   const sit = ORDEM.filter(o => !['Aprovação','Revisão'].includes(o)).map(o => [o, o, o]);
   const listas = {
     fFollow: ['Status', sit],
-    fEnt: ['Entrega', sit],
     fGrupos: ['Pedidos', [['andamento','Em andamento','Transporte'], ['esperando','Esperando aprovação','Aprovação'], ['revisao','Em revisão','Revisão'], ['aprovado','Aprovados','Entregue'], ['recusado','Recusados','Atrasado']]],
     fMapas: ['Mapas', [['faltando cotação','Faltando cotação','faltando cotação'], ['escolher vencedor','Escolher vencedor','escolher vencedor'], ['finalizado','Finalizados','finalizado']]]
   };
@@ -552,16 +551,12 @@ function desenharFollow() {
 
 function cartaoPedido(p, abertos) {
   const nfs = notasDe(p), dif = nfs.reduce((s, n) => s + n.valor, 0) - p.valor;
-  const atraso = aberto(p) && p.prazo < hoje() ? dias(p.prazo, hoje()) : 0;
   const sit = situacao(p), tag = (cor, texto) => `<span class="tag" data-cor="${cor}">${esc(texto)}</span>`;
   const tags = [];
   if (p.status === 'aprovacao') tags.push(tag('Aprovação', 'não aprovado · esperando gestor'));
   else if (p.status === 'revisao') tags.push(tag('Revisão', 'em revisão'));
   else if (p.status === 'recusado') tags.push(tag('Atrasado', 'recusado pelo gestor'));
-  else if (sit === 'Orçamento') tags.push(tag(sit, 'orçamento'));
-  else tags.push(tag('Aprovado', '✓ aprovado'), tag(sit, sit === 'Transporte' ? 'no prazo, a caminho' : sit.toLowerCase()),
-    nfs.length ? tag('Aprovado', `NF ${nfs.map(n => n.num).join(', ')}`) : tag('', 'sem nota'));
-  if (atraso) tags.push(`<span class="tag ruim">${atraso} dia(s) atrasado</span>`);
+  else tags.push(tag('Aprovado', '✓ aprovado'), nfs.length ? tag('Aprovado', `NF ${nfs.map(n => n.num).join(', ')}`) : tag('', 'sem nota'));
   if (nfs.length && Math.abs(dif) >= 0.01)
     tags.push(`<span class="tag ruim">${dif > 0 ? 'cobraram a mais' : 'falta faturar'} ${rs(Math.abs(dif))}</span>`);
 
@@ -576,7 +571,7 @@ function cartaoPedido(p, abertos) {
   if (p.recebido) acoes.push('<button data-a="desfazer">Desfazer recebimento</button>');
   acoes.push('<button data-a="pdf">PDF do pedido</button>', '<button data-a="excluir">Excluir</button>');
 
-  return `<details data-id="${esc(p.id)}" data-cor="${p.status === 'recusado' ? 'Atrasado' : sit}" ${abertos.has(p.id) ? 'open' : ''}>
+  return `<details data-id="${esc(p.id)}" data-cor="${{recusado:'Atrasado', aprovado:'Aprovado'}[p.status] || sit}" ${abertos.has(p.id) ? 'open' : ''}>
     <summary><b>${esc(p.num)}</b> · ${esc(p.forn)} · ${rs(p.valor)} ${tags.join(' ')}</summary>
     <p>Entrega prometida: ${br(p.prazo)}${p.aprovado ? ` · Aprovado: ${br(p.aprovado)}` : ''}${p.recebido ? ` · Chegou: ${br(p.recebido)} (${dias(p.aprovado, p.recebido)} dias)` : ''}</p>
     <p style="white-space:pre-wrap">${esc(p.itens)}</p>
@@ -615,11 +610,10 @@ function desenhar() {
 
   const q = $('#buscaPed').value.trim().toLowerCase();
   const lista = db.pedidos
-    .filter(p => (!filtro || FILTROS[filtro][1](p)) && (tudo('fGrupos') || marcados('fGrupos').some(g => GRUPOS[g](p))) && (tudo('fEnt') || (p.status === 'aprovado' && marcados('fEnt').includes(situacao(p))))
+    .filter(p => (!filtro || FILTROS[filtro][1](p)) && (tudo('fGrupos') || marcados('fGrupos').some(g => GRUPOS[g](p)))
       && `${p.num} ${p.forn} ${p.itens}`.toLowerCase().includes(q))
     .sort(porSituacao);
   atualizarFiltro('fGrupos', v => db.pedidos.filter(GRUPOS[v]).length);
-  atualizarFiltro('fEnt', v => db.pedidos.filter(p => p.status === 'aprovado' && situacao(p) === v).length);
   $('#qtdPed').textContent = `${lista.length} de ${db.pedidos.length} pedido(s)`;
   $('#pedidos').innerHTML = lista.map(p => cartaoPedido(p, abertos)).join('') || '<p>Nenhum pedido aqui.</p>';
 
@@ -870,6 +864,10 @@ function eventos() {
     const f = e.target.closest('button')?.dataset.f;
     if (!f) return;
     if (f === 'notas') return mostrar('nota');
+    if (f === 'atrasado') {
+      for (const i of opcoes('fFollow')) i.checked = i.value === 'Atrasado';
+      desenhar(); return mostrar('follow');
+    }
     filtro = f; desenhar(); mostrar('pedido');
   };
   $('#pedidos').onclick = e => {
@@ -957,7 +955,7 @@ function eventos() {
       else db.pedidos.push(p = {...dados, id:crypto.randomUUID(), cotId:c.id, recebido:'', prox:'', log:[],
         num:String(Math.max(0, ...db.pedidos.map(x => Number(digitos(x.num)) || 0)) + 1)});
       filtro = ''; $('#buscaPed').value = '';
-      marcarTudo('fGrupos'); marcarTudo('fEnt');
+      marcarTudo('fGrupos');
       salvar(); return abrirNaTela('pedido', '#pedidos', p.id);
     }
     if (a === 'editar') {
