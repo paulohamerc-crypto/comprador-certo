@@ -56,10 +56,10 @@ summary{cursor:pointer}
 [data-cor="Produção"]{--bg:#eadffb;--fg:#57299e}
 [data-cor="Conserto"]{--bg:#eadffb;--fg:#57299e}
 [data-cor="Cancelado"]{--bg:#e3e3e3;--fg:#555555}
-[data-cor="falta enviar"]{--bg:#ffefb8;--fg:#7a5200}
-[data-cor="enviada aos fornecedores"]{--bg:#eadffb;--fg:#57299e}
-[data-cor="recebendo propostas"]{--bg:#dbeafe;--fg:#1b4c9c}
-[data-cor="cotação fechada"]{--bg:#c3ead0;--fg:#0f5c2b}
+[data-cor="falta enviar"]{--bg:#f6e3cc;--fg:#6d4417}
+[data-cor="faltando cotação"]{--bg:#ffefb8;--fg:#7a5200}
+[data-cor="escolher vencedor"]{--bg:#dbeafe;--fg:#1b4c9c}
+[data-cor="finalizado"]{--bg:#c3ead0;--fg:#0f5c2b}
 .tag[data-cor]{background:var(--bg);color:var(--fg)}
 #chips button[data-cor]{background:var(--bg);color:var(--fg);border-color:var(--fg)}
 #chips button[data-cor][aria-pressed=true]{background:var(--fg);color:#fff}
@@ -172,7 +172,7 @@ small{color:var(--cinza)}
   </form>
 </details>
 <div class="grid2">
-  <label>Mostrar<select id="fMapa"><option value="">Todos os mapas</option><option value="aberto">Em aberto</option><option value="faltando">Faltando cotação</option><option value="fim">Finalizados</option></select></label>
+  <label>Mostrar<select id="fMapa"><option value="">Todos os mapas</option><option value="faltando cotação">Faltando cotação</option><option value="escolher vencedor">Escolher vencedor</option><option value="finalizado">Finalizados</option></select></label>
   <label>Chegou resposta do fornecedor? Cole aqui<input id="colar" placeholder="cole a mensagem com o link"></label>
 </div>
 <p id="qtdMapa" aria-live="polite"></p>
@@ -341,7 +341,7 @@ function cartaoCotacao(c, abertos) {
   const itens = lerItens(c.itens);
   const campo = (nome, rotulo, extra = '') => `<label>${rotulo}<input name="${nome}" ${extra}></label>`;
   return `<details data-id="${esc(c.id)}" ${abertos.has(c.id) ? 'open' : ''}>
-    <summary><b>${esc(c.titulo)}</b> <span class="tag">${esc(c.tipo)}</span> <span class="tag" data-cor="${c.fechado ? 'cotação fechada' : 'recebendo propostas'}">${c.fechado ? 'finalizado' : 'em aberto'}</span> ${qtdTag(c.propostas.length)} ${c.fechado ? `<span class="tag">vencedor: ${esc(c.fechado)}</span>` : ''} até ${br(c.ate)}</summary>
+    <summary><b>${esc(c.titulo)}</b> <span class="tag">${esc(c.tipo)}</span> ${tagEtapa(situacaoMapa(c), c)} ${c.fechado ? `<span class="tag">vencedor: ${esc(c.fechado)}</span>` : ''} até ${br(c.ate)}</summary>
     ${c.propostas.length ? mapaHTML(c, true) : '<p>Anote a primeira proposta para montar o mapa.</p>'}
     <form class="box fProp">
       <b>Proposta de fornecedor</b>
@@ -385,14 +385,15 @@ function abrirNaTela(aba, lista, id) {
   if (d) { d.open = true; d.scrollIntoView(); }
 }
 const MINIMO = 3;
-const qtdTag = n => `<span class="tag" data-cor="${n >= MINIMO ? 'cotação fechada' : 'falta enviar'}">${n} de ${MINIMO} cotações${n < MINIMO ? ` · faltam ${MINIMO - n}` : ''}</span>`;
+// Uma situação só por mapa: faltando cotação → escolher vencedor → finalizado.
+const situacaoMapa = c => c.fechado ? 'finalizado' : c.propostas.length < MINIMO ? 'faltando cotação' : 'escolher vencedor';
+const tagEtapa = (sit, c) => `<span class="tag" data-cor="${sit}">${sit}${sit === 'faltando cotação' ? ` · ${c?.propostas.length || 0} de ${MINIMO}` : ''}</span>`;
 function situacaoReq(r) {
   const p = db.pedidos.find(x => x.requisicao === r.num && x.status !== 'recusado');
   if (p) return situacao(p);
   const c = db.cotacoes.find(x => x.requisicao === r.num);
-  if (c?.fechado) return 'cotação fechada';
-  if (c?.propostas.length) return 'recebendo propostas';
-  return r.enviado ? 'enviada aos fornecedores' : 'falta enviar';
+  if (c && (c.fechado || c.propostas.length >= MINIMO)) return situacaoMapa(c);
+  return r.enviado || c?.propostas.length ? 'faltando cotação' : 'falta enviar';
 }
 
 const notasDe = p => db.notas.filter(n => n.pid === p.id);
@@ -534,7 +535,7 @@ function desenhar() {
     const pedidos = db.pedidos.filter(p => p.requisicao === r.num), sit = situacaoReq(r);
     const botoes = pedidos.some(p => p.status !== 'recusado') ? '' : '<button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp com link</button><button data-a="link">Copiar link</button><button data-a="cotar">Lançar propostas</button>';
     return `<details class="box" data-id="${esc(r.id)}" data-cor="${sit}" ${reqAbertas.has(r.id) ? 'open' : ''}>
-      <summary><b>${esc(r.num)}</b> · ${esc(lerItens(r.itens)[0]?.desc)} <span class="tag" data-cor="${sit}">${sit}</span> ${qtdTag(db.cotacoes.find(c => c.requisicao === r.num)?.propostas.length || 0)}${r.urgencia && r.urgencia !== 'Normal' ? ` <span class="tag" data-cor="Atrasado">${esc(r.urgencia)}</span>` : ''}</summary>
+      <summary><b>${esc(r.num)}</b> · ${esc(lerItens(r.itens)[0]?.desc)} ${tagEtapa(sit, db.cotacoes.find(c => c.requisicao === r.num))}${r.urgencia && r.urgencia !== 'Normal' ? ` <span class="tag" data-cor="Atrasado">${esc(r.urgencia)}</span>` : ''}</summary>
       <p>${esc(r.solicitante)}${r.os ? ` · OS ${esc(r.os)}` : ''} · responder até ${br(r.ate)}${pedidos.map(p => ` · pedido ${esc(p.num)}, entrega ${br(p.prazo)}`).join('')}</p>
       <p style="white-space:pre-wrap">${esc(r.itens)}</p>
       <div class="row">${botoes}<button data-a="excluir">Excluir</button></div>
@@ -567,8 +568,9 @@ function desenhar() {
 
   const abertasCot = new Set([...document.querySelectorAll('#cotacoes details[open]')].map(d => d.dataset.id));
   const fm = $('#fMapa').value;
-  const mapas = (db.cotacoes ??= []).filter(c => !fm || (fm === 'aberto' && !c.fechado) || (fm === 'fim' && c.fechado) || (fm === 'faltando' && !c.fechado && c.propostas.length < MINIMO))
-    .sort((a, b) => !!a.fechado - !!b.fechado);
+  const ordemMapa = ['escolher vencedor', 'faltando cotação', 'finalizado'];
+  const mapas = (db.cotacoes ??= []).filter(c => !fm || situacaoMapa(c) === fm)
+    .sort((a, b) => ordemMapa.indexOf(situacaoMapa(a)) - ordemMapa.indexOf(situacaoMapa(b)));
   $('#qtdMapa').textContent = `${mapas.length} de ${db.cotacoes.length} mapa(s)`;
   $('#cotacoes').innerHTML = mapas.map(c => cartaoCotacao(c, abertasCot)).join('') || '<p>Nenhum mapa aqui.</p>';
 
