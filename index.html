@@ -54,8 +54,9 @@ summary{cursor:pointer}
 [data-cor="Produção"]{--bg:#eadffb;--fg:#57299e}
 [data-cor="Conserto"]{--bg:#eadffb;--fg:#57299e}
 [data-cor="Cancelado"]{--bg:#e3e3e3;--fg:#555555}
-[data-cor="aguardando cotação"]{--bg:#ffefb8;--fg:#7a5200}
-[data-cor="em cotação"]{--bg:#dbeafe;--fg:#1b4c9c}
+[data-cor="falta enviar"]{--bg:#ffefb8;--fg:#7a5200}
+[data-cor="enviada aos fornecedores"]{--bg:#eadffb;--fg:#57299e}
+[data-cor="recebendo propostas"]{--bg:#dbeafe;--fg:#1b4c9c}
 [data-cor="cotação fechada"]{--bg:#c3ead0;--fg:#0f5c2b}
 .tag[data-cor]{background:var(--bg);color:var(--fg)}
 #chips button[data-cor]{background:var(--bg);color:var(--fg);border-color:var(--fg)}
@@ -112,11 +113,11 @@ small{color:var(--cinza)}
   </label>
 </div></header>
 <main>
-<nav id="abas" aria-label="Etapas da compra"><button data-ir="inicio">Início</button><button data-ir="req">1 Requisição</button><button data-ir="cot">2 Cotação</button><button data-ir="pedido">3 Pedido</button><button data-ir="follow">4 Follow-up</button><button data-ir="nota">5 Nota fiscal</button></nav>
+<nav id="abas" aria-label="Etapas da compra"><button data-ir="inicio">Início</button><button data-ir="req">1 Pedir preço</button><button data-ir="cot">2 Mapa de cotação</button><button data-ir="pedido">3 Pedido</button><button data-ir="follow">4 Follow-up</button><button data-ir="nota">5 Nota fiscal</button></nav>
 
 <section data-aba="inicio" hidden>
 <h2>O que precisa de você hoje</h2>
-<p class="guia">A compra anda em 5 etapas: alguém pede (requisição), você pesquisa preço (cotação), o gestor aprova o pedido, você cobra a entrega (follow-up) e confere a nota.</p>
+<p class="guia">A compra anda em 5 etapas: você pede preço aos fornecedores, junta as respostas no mapa, o gestor aprova o pedido, você cobra a entrega (follow-up) e confere a nota.</p>
 <div class="cards" id="painel"></div>
 <details><summary><b>Indicadores de compras</b></summary><div id="indicadores"></div><h3>Lead time por fornecedor</h3><div id="lead"></div></details>
 <details><summary><b>Cópia de segurança</b></summary><div class="row">
@@ -126,27 +127,27 @@ small{color:var(--cinza)}
 </section>
 
 <section data-aba="req" hidden>
-<h2>1. Requisição de compra</h2>
-<p class="guia">Quem precisa do material registra o pedido aqui. Depois é só clicar em "Cotar".</p>
+<h2>1. Pedir preço aos fornecedores</h2>
+<p class="guia">Anote o que alguém da empresa pediu (a requisição) e mande aos fornecedores por PDF ou WhatsApp. Quando responderem, clique em "Lançar propostas".</p>
 <details id="novaReq">
-  <summary><b>+ Nova requisição</b></summary>
+  <summary><b>+ O que preciso cotar</b></summary>
   <form class="grid" id="fReq">
     <label>Solicitante<input name="solicitante" required></label>
     <label>Área<input name="area"></label>
     <label>Aplicação<input name="aplicacao"></label>
-    <label>Precisa até<input name="ate" type="date" required></label>
+    <label>Fornecedor responder até<input name="ate" type="date" required></label>
     <label style="grid-column:1/-1">Itens, um por linha: quantidade; unidade; descrição<textarea name="itens" rows="4" required placeholder="10; m; Cabo flexível 120 mm²"></textarea></label>
-    <button>Salvar requisição</button>
+    <button>Salvar</button>
   </form>
 </details>
 <div id="requisicoes"></div>
 </section>
 
 <section data-aba="cot" hidden>
-<h2>2. Cotação</h2>
-<p class="guia">Peça preço a 3 fornecedores, anote as propostas e feche com um. Depois clique em "Gerar pedido".</p>
+<h2>2. Mapa de cotação</h2>
+<p class="guia">Junte aqui as respostas dos fornecedores, compare no mapa e feche com um. Depois clique em "Gerar pedido".</p>
 <details id="novaCot">
-  <summary><b>+ Nova cotação</b></summary>
+  <summary><b>+ Cotação avulsa (sem requisição)</b></summary>
   <form class="grid" id="fCot">
     <label>Título<input name="titulo" required placeholder="Material elétrico - semana 51"></label>
     <label>Empresa<input name="empresa"></label>
@@ -368,7 +369,9 @@ function preencher(aba, form, detalhe, dados) {
 }
 function situacaoReq(r) {
   const c = db.cotacoes.find(x => x.requisicao === r.num);
-  return !c ? 'aguardando cotação' : c.fechado ? 'cotação fechada' : 'em cotação';
+  if (c?.fechado) return 'cotação fechada';
+  if (c?.propostas.length) return 'recebendo propostas';
+  return r.enviado ? 'enviada aos fornecedores' : 'falta enviar';
 }
 
 const notasDe = p => db.notas.filter(n => n.pid === p.id);
@@ -489,9 +492,9 @@ function cartaoPedido(p, abertos) {
 
 function desenhar() {
   $('#requisicoes').innerHTML = (db.requisicoes ??= []).map(r => `<div class="box row" data-id="${esc(r.id)}" data-cor="${situacaoReq(r)}">
-      <span><b>${esc(r.num)}</b> · ${esc(r.solicitante)} · precisa até ${br(r.ate)}<br><small style="white-space:pre-wrap">${esc(r.itens)}</small></span>
+      <span><b>${esc(r.num)}</b> · ${esc(r.solicitante)} · responder até ${br(r.ate)}<br><small style="white-space:pre-wrap">${esc(r.itens)}</small></span>
       <span class="tag" data-cor="${situacaoReq(r)}">${situacaoReq(r)}</span>
-      ${situacaoReq(r) === 'aguardando cotação' ? '<button data-a="cotar">Cotar</button>' : ''}<button data-a="excluir">Excluir</button>
+      <button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp</button><button data-a="cotar">Lançar propostas</button><button data-a="excluir">Excluir</button>
     </div>`).join('') || '<p>Nenhuma requisição ainda.</p>';
   $('#filtroAtivo').innerHTML = filtro ? `<p>Mostrando só: <b>${FILTROS[filtro][0]}</b> <button id="verTodos">Ver todos</button></p>` : '';
   const abertos = new Set([...document.querySelectorAll('#pedidos details[open]')].map(d => d.dataset.id));
@@ -546,8 +549,21 @@ function eventos() {
     const a = e.target.dataset.a;
     if (!a) return;
     const r = db.requisicoes.find(x => x.id === e.target.closest('[data-id]').dataset.id);
-    if (a === 'cotar') return preencher('cot', $('#fCot'), $('#novaCot'), {titulo:`${r.num} - ${r.aplicacao || r.solicitante}`,
-      solicitante:r.solicitante, area:r.area, aplicacao:r.aplicacao, requisicao:r.num, data:hoje(), itens:r.itens});
+    if (a === 'pdf' || a === 'zap') {
+      r.enviado = hoje(); salvar();
+      const itens = lerItens(r.itens), ate = `Responder até ${br(r.ate)}. Informe preço unitário e prazo de entrega.`;
+      if (a === 'pdf') return imprimir(`Pedido de cotação ${r.num}`, ate, itens);
+      const texto = ['Olá! Pode me passar preço para:', ...itens.map(i => `- ${i.qtd} ${i.unid} ${i.desc}`), ate].join('\n');
+      return window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+    }
+    if (a === 'cotar') {
+      let c = db.cotacoes.find(x => x.requisicao === r.num);
+      if (!c) db.cotacoes.push(c = {titulo:`${r.num} - ${r.aplicacao || r.solicitante}`, solicitante:r.solicitante, area:r.area, aplicacao:r.aplicacao,
+        requisicao:r.num, data:hoje(), ate:r.ate, itens:r.itens, tipo:'Direto', id:crypto.randomUUID(), propostas:[]});
+      salvar(); mostrar('cot');
+      const d = [...document.querySelectorAll('#cotacoes details')].find(x => x.dataset.id === c.id);
+      d.open = true; return d.scrollIntoView();
+    }
     if (!confirm(`Excluir a requisição ${r.num}?`)) return;
     db.requisicoes = db.requisicoes.filter(x => x !== r);
     salvar();
