@@ -529,11 +529,17 @@ function cartaoPedido(p, abertos) {
 }
 
 function desenhar() {
-  $('#requisicoes').innerHTML = (db.requisicoes ??= []).map(r => `<div class="box row" data-id="${esc(r.id)}" data-cor="${situacaoReq(r)}">
-      <span><b>${esc(r.num)}</b>${r.os ? ` · OS ${esc(r.os)}` : ''}${r.urgencia && r.urgencia !== 'Normal' ? ` <span class="tag" data-cor="Atrasado">${esc(r.urgencia)}</span>` : ''} · ${esc(r.solicitante)} · responder até ${br(r.ate)}<br><small style="white-space:pre-wrap">${esc(r.itens)}</small></span>
-      <span class="tag" data-cor="${situacaoReq(r)}">${situacaoReq(r)}</span>${qtdTag(db.cotacoes.find(c => c.requisicao === r.num)?.propostas.length || 0)}${db.pedidos.filter(p => p.requisicao === r.num).map(p => `<small>pedido ${esc(p.num)} · entrega ${br(p.prazo)}</small>`).join('')}
-      ${db.pedidos.some(p => p.requisicao === r.num && p.status !== 'recusado') ? '' : '<button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp com link</button><button data-a="link">Copiar link</button><button data-a="cotar">Lançar propostas</button>'}<button data-a="excluir">Excluir</button>
-    </div>`).join('') || '<p>Nenhuma requisição ainda.</p>';
+  const reqAbertas = new Set([...document.querySelectorAll('#requisicoes details[open]')].map(d => d.dataset.id));
+  $('#requisicoes').innerHTML = (db.requisicoes ??= []).map(r => {
+    const pedidos = db.pedidos.filter(p => p.requisicao === r.num), sit = situacaoReq(r);
+    const botoes = pedidos.some(p => p.status !== 'recusado') ? '' : '<button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp com link</button><button data-a="link">Copiar link</button><button data-a="cotar">Lançar propostas</button>';
+    return `<details class="box" data-id="${esc(r.id)}" data-cor="${sit}" ${reqAbertas.has(r.id) ? 'open' : ''}>
+      <summary><b>${esc(r.num)}</b> · ${esc(lerItens(r.itens)[0]?.desc)} <span class="tag" data-cor="${sit}">${sit}</span> ${qtdTag(db.cotacoes.find(c => c.requisicao === r.num)?.propostas.length || 0)}${r.urgencia && r.urgencia !== 'Normal' ? ` <span class="tag" data-cor="Atrasado">${esc(r.urgencia)}</span>` : ''}</summary>
+      <p>${esc(r.solicitante)}${r.os ? ` · OS ${esc(r.os)}` : ''} · responder até ${br(r.ate)}${pedidos.map(p => ` · pedido ${esc(p.num)}, entrega ${br(p.prazo)}`).join('')}</p>
+      <p style="white-space:pre-wrap">${esc(r.itens)}</p>
+      <div class="row">${botoes}<button data-a="excluir">Excluir</button></div>
+    </details>`;
+  }).join('') || '<p>Nenhuma requisição ainda.</p>';
   $('#filtroAtivo').innerHTML = filtro ? `<p>Mostrando só: <b>${FILTROS[filtro][0]}</b> <button id="verTodos">Ver todos</button></p>` : '';
   const abertos = new Set([...document.querySelectorAll('#pedidos details[open]')].map(d => d.dataset.id));
   const soltas = db.notas.filter(n => !n.pid).length;
