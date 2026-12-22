@@ -612,7 +612,8 @@ function desenhar() {
   const lista = db.pedidos
     .filter(p => (!filtro || FILTROS[filtro][1](p)) && (tudo('fGrupos') || marcados('fGrupos').some(g => GRUPOS[g](p)))
       && `${p.num} ${p.forn} ${p.itens}`.toLowerCase().includes(q))
-    .sort(porSituacao);
+    .sort((a, b) => ['aprovacao','revisao','aprovado','recusado'].indexOf(a.status) - ['aprovacao','revisao','aprovado','recusado'].indexOf(b.status)
+      || String(b.num).localeCompare(String(a.num), 'pt-BR', {numeric:true}));
   atualizarFiltro('fGrupos', v => db.pedidos.filter(GRUPOS[v]).length);
   $('#qtdPed').textContent = `${lista.length} de ${db.pedidos.length} pedido(s)`;
   $('#pedidos').innerHTML = lista.map(p => cartaoPedido(p, abertos)).join('') || '<p>Nenhum pedido aqui.</p>';
