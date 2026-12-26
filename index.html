@@ -147,7 +147,7 @@ details.filtro{position:relative;display:inline-block;margin:8px 8px 0 0;padding
 
 <section data-aba="req" hidden>
 <h2>1. Requisições</h2>
-<p class="guia">Quem precisa (manutenção, produção, escritório) abre a requisição e manda aos fornecedores por PDF ou WhatsApp. Depois acompanha aqui mesmo, até a entrega.</p>
+<p class="guia">Quem precisa (manutenção, produção, escritório) abre a requisição. O comprador manda aos fornecedores por PDF ou WhatsApp. Todos acompanham aqui mesmo, até a entrega.</p>
 <details id="novaReq">
   <summary><b>+ O que preciso cotar</b></summary>
   <form class="grid" id="fReq">
@@ -155,8 +155,8 @@ details.filtro{position:relative;display:inline-block;margin:8px 8px 0 0;padding
     <label>Área<input name="area"></label>
     <label>Equipamento / aplicação<input name="aplicacao"></label>
     <label>Nº da OS (manutenção)<input name="os"></label>
-    <label>Urgência<select name="urgencia"><option>Normal</option><option>Urgente</option><option>Máquina parada</option></select></label>
-    <label>Fornecedor responder até<input name="ate" type="date" required></label>
+    <label>Urgência<select name="urgencia"><option>Normal</option><option>Urgente</option><option>Emergência</option></select></label>
+    <label>Preciso do material até<input name="ate" type="date" required></label>
     <label style="grid-column:1/-1">Itens, um por linha: quantidade; unidade; descrição<textarea name="itens" rows="4" required placeholder="10; m; Cabo flexível 120 mm²"></textarea></label>
     <button>Salvar</button>
   </form>
@@ -251,6 +251,10 @@ const numPed = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').repl
 const hoje = () => new Date().toLocaleDateString('sv');
 const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const br = d => d ? d.split('-').reverse().join('/') : '';
+// Na requisição, a data é de quando o material tem que estar na empresa; na cotação avulsa, é o prazo de resposta.
+const textoData = c => `${c.precisa ? 'Material necessário na empresa até' : 'Responder até'} ${br(String(c.ate || ''))}`;
+// Requisições antigas foram salvas como "Máquina parada".
+const urgencia = r => r.urgencia === 'Máquina parada' ? 'Emergência' : r.urgencia || 'Normal';
 const rs = v => Number(v).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
 
 function lerNota(texto) {
@@ -595,8 +599,8 @@ function desenhar() {
     const pedidos = db.pedidos.filter(p => p.requisicao === r.num), sit = situacaoReq(r);
     const botoes = pedidos.some(p => p.status !== 'recusado') ? '' : '<button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp com link</button><button data-a="link">Copiar link</button><button data-a="cotar">Lançar propostas</button>';
     return `<details class="box" data-id="${esc(r.id)}" data-cor="${sit}" ${reqAbertas.has(r.id) ? 'open' : ''}>
-      <summary><b>${esc(r.num)}</b> · ${esc(lerItens(r.itens)[0]?.desc)} ${tagEtapa(sit, db.cotacoes.find(c => c.requisicao === r.num))}${r.urgencia && r.urgencia !== 'Normal' ? ` <span class="tag" data-cor="Atrasado">${esc(r.urgencia)}</span>` : ''}</summary>
-      <p>${esc(r.solicitante)}${r.os ? ` · OS ${esc(r.os)}` : ''} · responder até ${br(r.ate)}${pedidos.map(p => ` · pedido ${esc(p.num)}, entrega ${br(p.prazo)}`).join('')}</p>
+      <summary><b>${esc(r.num)}</b> · ${esc(lerItens(r.itens)[0]?.desc)} ${tagEtapa(sit, db.cotacoes.find(c => c.requisicao === r.num))}${urgencia(r) !== 'Normal' ? ` <span class="tag" data-cor="Atrasado">${esc(urgencia(r))}</span>` : ''}</summary>
+      <p>${esc(r.solicitante)}${r.os ? ` · OS ${esc(r.os)}` : ''} · preciso do material até ${br(r.ate)}${pedidos.map(p => ` · pedido ${esc(p.num)}, entrega ${br(p.prazo)}`).join('')}</p>
       <p style="white-space:pre-wrap">${esc(r.itens)}</p>
       <div class="row">${botoes}<button data-a="excluir">Excluir</button></div>
     </details>`;
@@ -651,12 +655,13 @@ function desenhar() {
 const SITE = location.protocol === 'file:' ? 'https://paulohamerc-crypto.github.io/comprador-certo/' : location.origin + location.pathname;
 const cod = o => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const decod = t => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
-const linkFornecedor = c => `${SITE}#cotar=${cod({id:c.id, e:c.empresa || '', n:c.requisicao || c.titulo, ate:c.ate, it:c.itens})}`;
+const linkFornecedor = c => `${SITE}#cotar=${cod({id:c.id, e:c.empresa || '', n:c.requisicao || c.titulo, ate:c.ate, precisa:c.precisa, it:c.itens})}`;
 const copiar = t => navigator.clipboard.writeText(t).then(() => alert('Copiado.'), () => prompt('Copie o texto:', t));
 function cotacaoDe(r) {
   let c = db.cotacoes.find(x => x.requisicao === r.num);
   if (!c) db.cotacoes.push(c = {titulo:`${r.num} - ${r.aplicacao || r.solicitante}`, solicitante:r.solicitante, area:r.area, aplicacao:r.aplicacao,
     requisicao:r.num, data:hoje(), ate:r.ate, itens:r.itens, tipo:'Direto', id:crypto.randomUUID(), propostas:[]});
+  c.precisa = true;
   return c;
 }
 // O que vem no link é de fora: só entram texto curto e número, e só no mapa que já existe aqui.
@@ -716,7 +721,7 @@ function portal(dados) {
   try { d = decod(dados); itens = lerItens(d.it); } catch { document.querySelector('main').textContent = 'Este link de cotação está incompleto. Peça um novo.'; return; }
   $('header label').hidden = true;
   document.querySelector('main').innerHTML = `<h2>Enviar cotação${d.e ? ' para ' + esc(d.e) : ''}</h2>
-    <p class="guia">${esc(d.n)} · responder até ${br(String(d.ate || ''))}</p>
+    <p class="guia">${esc(d.n)} · ${esc(textoData(d))}</p>
     <ul>${itens.map(it => `<li>${esc(it.qtd)} ${esc(it.unid)} × ${esc(it.desc)}</li>`).join('')}</ul>
     <div id="passo"></div>`;
   const passo = $('#passo');
@@ -821,7 +826,7 @@ function eventos() {
     if (a === 'pdf' || a === 'zap' || a === 'link') {
       const c = cotacaoDe(r);
       r.enviado = hoje(); salvar();
-      const itens = lerItens(r.itens), ate = `Responder até ${br(r.ate)}.`;
+      const itens = lerItens(r.itens), ate = `${textoData(c)}.`;
       if (a === 'pdf') return imprimir(`Pedido de cotação ${r.num}`, `${ate} Informe preço unitário e prazo de entrega.`, itens);
       const link = linkFornecedor(c);
       if (a === 'link') return copiar(link);
@@ -930,7 +935,7 @@ function eventos() {
     const a = e.target.dataset.a;
     if (!a) return;
     const c = db.cotacoes.find(x => x.id === e.target.closest('details').dataset.id);
-    if (a === 'pdf') return imprimir(`Pedido de cotação: ${c.titulo}`, `Responder até ${br(c.ate)}. Informe preço unitário e prazo de entrega.`, lerItens(c.itens));
+    if (a === 'pdf') return imprimir(`Pedido de cotação: ${c.titulo}`, `${textoData(c)}. Informe preço unitário e prazo de entrega.`, lerItens(c.itens));
     const pr = c.propostas[e.target.dataset.i];
     if (a === 'mapa') {
       $('#impressao').innerHTML = '<style>@page{size:A4 landscape;margin:0}</style>' + mapaHTML(c, false);
@@ -1038,6 +1043,8 @@ function teste() {
   ok(pr.forn === 'X' && pr.precos.join() === '4.5,0' && pr.frete === 'CIF' && pr.entrega === '0', 'resposta do fornecedor');
   ok(situacao({status:'revisao'}) === 'Revisão', 'revisão');
   ok(cnpjValido('00.000.000/0001-91') && cnpjValido('12.ABC.345/01DE-35') && !cnpjValido('3630697400145') && !cnpjValido('00000000000192'), 'cnpj');
+  ok(urgencia({urgencia:'Máquina parada'}) === 'Emergência' && urgencia({}) === 'Normal', 'urgência antiga');
+  ok(textoData({precisa:true, ate:'2026-12-30'}) === 'Material necessário na empresa até 30/12/2026' && textoData({ate:'2026-12-30'}) === 'Responder até 30/12/2026', 'texto da data');
   ok(esc('<img>') === '&#60;img&#62;', 'escape');
 }
 
