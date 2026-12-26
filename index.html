@@ -159,6 +159,7 @@ details.filtro{position:relative;display:inline-block;margin:8px 8px 0 0;padding
     <label>Preciso do material até<input name="ate" type="date" required></label>
     <label style="grid-column:1/-1">Itens, um por linha: quantidade; unidade; descrição<textarea name="itens" rows="4" required placeholder="10; m; Cabo flexível 120 mm²"></textarea></label>
     <button>Salvar</button>
+    <button type="button" id="cancelarReq" hidden>Cancelar</button>
   </form>
 </details>
 <div id="requisicoes"></div>
@@ -597,7 +598,7 @@ function desenhar() {
   const reqAbertas = new Set([...document.querySelectorAll('#requisicoes details[open]')].map(d => d.dataset.id));
   $('#requisicoes').innerHTML = (db.requisicoes ??= []).map(r => {
     const pedidos = db.pedidos.filter(p => p.requisicao === r.num), sit = situacaoReq(r);
-    const botoes = pedidos.some(p => p.status !== 'recusado') ? '' : '<button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp com link</button><button data-a="link">Copiar link</button><button data-a="cotar">Lançar propostas</button>';
+    const botoes = pedidos.some(p => p.status !== 'recusado') ? '' : '<button data-a="pdf">PDF para fornecedor</button><button data-a="zap">WhatsApp com link</button><button data-a="link">Copiar link</button><button data-a="cotar">Lançar propostas</button><button data-a="editar">Editar</button>';
     return `<details class="box" data-id="${esc(r.id)}" data-cor="${sit}" ${reqAbertas.has(r.id) ? 'open' : ''}>
       <summary><b>${esc(r.num)}</b> · ${esc(lerItens(r.itens)[0]?.desc)} ${tagEtapa(sit, db.cotacoes.find(c => c.requisicao === r.num))}${urgencia(r) !== 'Normal' ? ` <span class="tag" data-cor="Atrasado">${esc(urgencia(r))}</span>` : ''}</summary>
       <p>${esc(r.solicitante)}${r.os ? ` · OS ${esc(r.os)}` : ''} · preciso do material até ${br(r.ate)}${pedidos.map(p => ` · pedido ${esc(p.num)}, entrega ${br(p.prazo)}`).join('')}</p>
@@ -664,6 +665,29 @@ function cotacaoDe(r) {
   c.precisa = true;
   return c;
 }
+const mesmosItens = (a, b) => JSON.stringify(lerItens(a)) === JSON.stringify(lerItens(b));
+// Os preços seguem a ordem dos itens. Se os itens mudam, as propostas caem e o mapa ganha outro id, para a resposta de um link antigo não entrar no item errado.
+function alterarRequisicao(r, v, c) {
+  const mudou = !mesmosItens(r.itens, v.itens);
+  Object.assign(r, v);
+  if (mudou) r.enviado = '';
+  if (!c) return;
+  Object.assign(c, {titulo:`${r.num} - ${r.aplicacao || r.solicitante}`, solicitante:r.solicitante, area:r.area, aplicacao:r.aplicacao, ate:r.ate, itens:r.itens, precisa:true});
+  if (mudou) Object.assign(c, {idsAntigos:[...(c.idsAntigos || []), c.id], id:crypto.randomUUID(), propostas:[], fechado:'', fechadoEm:'', motivo:''});
+}
+let editando = '';
+function formReq(r) {
+  const f = $('#fReq');
+  f.reset();
+  editando = r?.id || '';
+  if (r) for (const k of ['solicitante','area','aplicacao','os','ate','itens']) f[k].value = r[k] || '';
+  if (r) f.urgencia.value = urgencia(r);
+  $('#novaReq summary b').textContent = r ? `Editar ${r.num}` : '+ O que preciso cotar';
+  f.querySelector('button').textContent = r ? 'Salvar alterações' : 'Salvar';
+  $('#cancelarReq').hidden = !r;
+  $('#novaReq').open = !!r;
+  if (r) $('#novaReq').scrollIntoView();
+}
 // O que vem no link é de fora: só entram texto curto e número, e só no mapa que já existe aqui.
 function propostaDaResposta(d, c) {
   const t = v => String(v ?? '').slice(0, 120);
@@ -676,6 +700,7 @@ function receberResposta(texto) {
   const m = /#resposta=([\w-]+)/.exec(texto);
   let d, c;
   try { d = decod(m[1]); c = db.cotacoes.find(x => x.id === d.id); } catch { return alert('Não achei uma resposta de fornecedor nesse texto.'); }
+  if (!c && db.cotacoes.some(x => x.idsAntigos?.includes(d.id))) return alert('Essa resposta é de um link antigo, de antes de os itens mudarem. Mande o link novo ao fornecedor.');
   if (!c) return alert('O mapa dessa resposta não está neste navegador. Abra o sistema onde a cotação foi criada e cole lá.');
   if (c.fechado) return alert('Esse mapa já foi finalizado.');
   const pr = propostaDaResposta(d, c);
@@ -811,14 +836,26 @@ function eventos() {
   };
   $('#fReq').onsubmit = e => {
     e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target)), r = db.requisicoes.find(x => x.id === editando);
+    if (r) {
+      const c = db.cotacoes.find(x => x.requisicao === r.num), mudou = !mesmosItens(r.itens, v.itens), enviado = r.enviado;
+      if (db.pedidos.some(p => p.requisicao === r.num && p.status !== 'recusado')) return alert('Essa requisição já virou pedido e não pode mais ser editada.');
+      if (mudou && c?.propostas.length && !confirm(`Você mudou os itens. As propostas já lançadas (${c.propostas.length}) serão apagadas e será preciso cotar de novo. Continuar?`)) return;
+      alterarRequisicao(r, v, c);
+      formReq(); salvar();
+      if (mudou && enviado) alert('Os itens mudaram. Mande a cotação de novo aos fornecedores.');
+      return;
+    }
     const n = Math.max(0, ...db.requisicoes.map(r => Number(r.num.slice(4)))) + 1;
-    db.requisicoes.push({...Object.fromEntries(new FormData(e.target)), id:crypto.randomUUID(), num:`REQ-${n}`, data:hoje()});
-    e.target.reset(); $('#novaReq').open = false; salvar();
+    db.requisicoes.push({...v, id:crypto.randomUUID(), num:`REQ-${n}`, data:hoje()});
+    formReq(); salvar();
   };
+  $('#cancelarReq').onclick = () => formReq();
   $('#requisicoes').onclick = e => {
     const a = e.target.dataset.a;
     if (!a) return;
     const r = db.requisicoes.find(x => x.id === e.target.closest('[data-id]').dataset.id);
+    if (a === 'editar') return formReq(r);
     if (a === 'cotar') {
       const c = cotacaoDe(r);
       salvar(); return abrirNaTela('cot', '#cotacoes', c.id);
@@ -835,6 +872,7 @@ function eventos() {
     }
     if (!confirm(`Excluir a requisição ${r.num}?`)) return;
     db.requisicoes = db.requisicoes.filter(x => x !== r);
+    if (editando === r.id) formReq();
     salvar();
   };
   $('#follow').onclick = e => {
@@ -1045,6 +1083,11 @@ function teste() {
   ok(cnpjValido('00.000.000/0001-91') && cnpjValido('12.ABC.345/01DE-35') && !cnpjValido('3630697400145') && !cnpjValido('00000000000192'), 'cnpj');
   ok(urgencia({urgencia:'Máquina parada'}) === 'Emergência' && urgencia({}) === 'Normal', 'urgência antiga');
   ok(textoData({precisa:true, ate:'2026-12-30'}) === 'Material necessário na empresa até 30/12/2026' && textoData({ate:'2026-12-30'}) === 'Responder até 30/12/2026', 'texto da data');
+  const rq = {num:'REQ-1', itens:'1; un; a', enviado:'x'}, mp = {id:'m', propostas:[{forn:'X'}], fechado:'X'};
+  alterarRequisicao(rq, {solicitante:'Z', itens:'1; un; a', ate:'2027-01-01'}, mp);
+  ok(mp.id === 'm' && mp.propostas.length === 1 && mp.ate === '2027-01-01' && rq.enviado === 'x', 'editar sem mudar itens mantém propostas');
+  alterarRequisicao(rq, {itens:'2; un; a'}, mp);
+  ok(mp.id !== 'm' && !mp.propostas.length && !mp.fechado && !rq.enviado && mp.itens === '2; un; a', 'editar itens apaga propostas');
   ok(esc('<img>') === '&#60;img&#62;', 'escape');
 }
 
